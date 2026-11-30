@@ -25,7 +25,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * Public Folders altındaki Webi raporlarının sorgu (data provider) ve universe bilgilerini
+ * Webi raporlarının (Public Folders + kişisel klasörler + Inbox) sorgu (data provider) ve universe bilgilerini
  * EXT.EXT_TBOE_SDK_METADATA_WEBIREP tablosuna yazar. Satır = raporun bir sorgusu. Günlük çalışacak şekilde ARTIMLI:
  *   - DB'de olmayan rapor        -> eklenir
  *   - UPDATED_TIME değişmiş rapor -> satırları yenilenir
@@ -37,11 +37,14 @@ import java.util.Set;
  *
  * Kullanım:
  *   WebiDocumentsApp <credentials.json> [--env HOST:6400 | --env all] [--rest http://HOST:6405/biprws]
- *                    [--folder "/Public Folders/AKBANK"] [--limit N] [--no-query] [--full] [--table SEMA.TABLO]
- *                    [--apply] [--force]
+ *                    [--scope all|public] [--include-temp] [--folder "/Public Folders/AKBANK"] [--limit N]
+ *                    [--no-query] [--full] [--table SEMA.TABLO] [--apply] [--force]
  *
  *   --env      : ortam (credentials.json system.cms); "all" = tüm ortamlar sırayla, biri hata verirse diğerleri devam eder
  *   --rest     : RESTful adresi; verilmezse credentials.json biprwsUrl, o da yoksa http://<CMS sunucusu>:6405/biprws
+ *   --scope    : all (varsayılan) = Public Folders + kişisel klasörler ("User Folders/<kullanıcı>/...") + Inbox
+ *                ("User <kullanıcı>'s Inbox"); public = sadece Public Folders
+ *   --include-temp : "~" ile başlayan sistem klasörleri (ör. ~WebIntelligence, otomatik kayıt) de alınsın
  *   --folder   : sadece bu klasörün altı (test için; silme adımı yapılmaz)
  *   --limit    : ilk N rapor (test için; silme adımı yapılmaz)
  *   --no-query : REST'e gitmeden sadece CMS: rapor x universe satırları, QUERY alanları boş
@@ -55,7 +58,7 @@ import java.util.Set;
 public final class WebiDocumentsApp {
 
     private static final String USAGE = "Kullanım: WebiDocumentsApp <credentials.json> [--env HOST:6400 | all] [--rest URL]"
-            + " [--folder \"/Public Folders/...\"] [--limit N] [--no-query] [--full] [--table SEMA.TABLO] [--apply] [--force]";
+            + " [--scope all|public] [--include-temp] [--folder \"/Public Folders/...\"] [--limit N] [--no-query] [--full] [--table SEMA.TABLO] [--apply] [--force]";
 
     /** Art arda bu kadar raporda REST hatası olursa (sunucu düşmüş olabilir) ortam durdurulur. */
     private static final int MAX_CONSECUTIVE_REST_FAIL = 20;
@@ -92,13 +95,23 @@ public final class WebiDocumentsApp {
         List<String> positional = new ArrayList<>();
         String envArg = null, restArg = null, folder = null, table = WebiDocumentsDao.DEFAULT_TABLE;
         int limit = 0;
-        boolean apply = false, force = false, noQuery = false, full = false;
+        boolean apply = false, force = false, noQuery = false, full = false, personal = true, includeTemp = false;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
             if ("--apply".equalsIgnoreCase(a)) apply = true;
             else if ("--force".equalsIgnoreCase(a)) force = true;
             else if ("--no-query".equalsIgnoreCase(a)) noQuery = true;
             else if ("--full".equalsIgnoreCase(a)) full = true;
+            else if ("--include-temp".equalsIgnoreCase(a)) includeTemp = true;
+            else if ("--scope".equalsIgnoreCase(a) && i + 1 < args.length) {
+                String sc = args[++i].trim();
+                if ("public".equalsIgnoreCase(sc)) personal = false;
+                else if ("all".equalsIgnoreCase(sc)) personal = true;
+                else {
+                    log.error("--scope all ya da public olmalı: " + sc);
+                    return 2;
+                }
+            }
             else if ("--env".equalsIgnoreCase(a) && i + 1 < args.length) envArg = args[++i];
             else if ("--rest".equalsIgnoreCase(a) && i + 1 < args.length) restArg = args[++i];
             else if ("--folder".equalsIgnoreCase(a) && i + 1 < args.length) folder = args[++i].trim();
@@ -133,6 +146,8 @@ public final class WebiDocumentsApp {
         o.force = force;
         o.noQuery = noQuery;
         o.full = full;
+        o.personal = personal;
+        o.includeTemp = includeTemp;
         o.table = table;
         o.dao = dao;
         o.exportDate = exportDate;
@@ -201,7 +216,7 @@ public final class WebiDocumentsApp {
         Path base, credentials;
         String restArg, folder, table, stamp;
         int limit;
-        boolean apply, force, noQuery, full;
+        boolean apply, force, noQuery, full, personal, includeTemp;
         WebiDocumentsDao dao;
         Date exportDate;
         AppConfig config;
@@ -266,11 +281,12 @@ public final class WebiDocumentsApp {
                 CmsWebiReader reader = new CmsWebiReader(session.getInfoStore(), log);
 
                 // ---- 2) CMS listesi
-                CmsFolderPaths folders = reader.loadFolders();
+                CmsFolderPaths folders = reader.loadFolders(o.personal, o.includeTemp);
                 log.info("Klasör sayısı: " + folders.size());
                 List<WebiDocument> docs = reader.listDocuments(folders, o.folder);
                 if (o.limit > 0 && docs.size() > o.limit) docs = new ArrayList<>(docs.subList(0, o.limit));
-                log.info("CMS'teki Webi raporu (Public Folders): " + docs.size());
+                log.info("CMS'teki Webi raporu (" + (o.personal ? "Public Folders + kişisel klasörler + Inbox"
+                        : "Public Folders") + (o.includeTemp ? ", ~ klasörler dahil" : "") + "): " + docs.size());
                 if (docs.isEmpty()) {
                     log.error("Hiç rapor bulunamadı. DB'ye dokunulmadı.");
                     return 2;

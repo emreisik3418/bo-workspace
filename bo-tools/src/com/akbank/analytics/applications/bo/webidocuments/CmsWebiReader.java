@@ -33,15 +33,26 @@ final class CmsWebiReader {
 
     /** Tüm 'Folder' klasörleri (sayfalı, SI_ID sırasıyla). */
     CmsFolderPaths loadFolders() throws SDKException {
-        CmsFolderPaths paths = new CmsFolderPaths();
+        return loadFolders(false, false);
+    }
+
+    /**
+     * Klasörler: Folder + (includePersonal ise) kişisel klasör kökleri (FavoritesFolder) ve Inbox'lar.
+     * includeTemp: "~" ile başlayan sistem klasörleri (ör. ~WebIntelligence) altındaki raporlar da alınsın mı.
+     */
+    CmsFolderPaths loadFolders(boolean includePersonal, boolean includeTemp) throws SDKException {
+        CmsFolderPaths paths = new CmsFolderPaths(includePersonal, includeTemp);
+        String kinds = includePersonal
+                ? "SI_KIND IN ('Folder','" + CmsFolderPaths.KIND_FAVORITES + "','" + CmsFolderPaths.KIND_INBOX + "')"
+                : "SI_KIND='Folder'";
         int lastId = 0;
         while (true) {
-            IInfoObjects page = store.query("SELECT TOP " + PAGE + " SI_ID, SI_NAME, SI_PARENTID FROM CI_INFOOBJECTS"
-                    + " WHERE SI_KIND='Folder' AND SI_ID > " + lastId + " ORDER BY SI_ID");
+            IInfoObjects page = store.query("SELECT TOP " + PAGE + " SI_ID, SI_NAME, SI_PARENTID, SI_KIND FROM CI_INFOOBJECTS"
+                    + " WHERE " + kinds + " AND SI_ID > " + lastId + " ORDER BY SI_ID");
             if (page.size() == 0) break;
             for (Object o : page) {
                 IInfoObject f = (IInfoObject) o;
-                paths.add(f.getID(), f.getTitle(), f.getParentID());
+                paths.add(f.getID(), f.getTitle(), f.getParentID(), f.getKind());
                 lastId = Math.max(lastId, f.getID());
             }
             if (page.size() < PAGE) break;
@@ -60,7 +71,7 @@ final class CmsWebiReader {
         return paths;
     }
 
-    /** Public Folders altındaki Webi raporları (instance'lar hariç). folderPrefix verilirse sadece o yolun altı. */
+    /** Kapsamdaki Webi raporları (instance'lar hariç; kapsam CmsFolderPaths'te). folderPrefix verilirse sadece o yolun altı. */
     List<WebiDocument> listDocuments(CmsFolderPaths folders, String folderPrefix) throws SDKException {
         List<WebiDocument> result = new ArrayList<>();
         Map<Integer, Integer> outside = new HashMap<>();   // teşhis: Public dışı kalan raporların üst klasörleri
@@ -77,7 +88,7 @@ final class CmsWebiReader {
                 lastId = Math.max(lastId, io.getID());
                 seen++;
                 String path = folders.pathOf(io.getParentID());
-                if (path == null) {                                              // Public Folders dışında
+                if (path == null) {                                              // kapsam dışında
                     Integer n = outside.get(io.getParentID());
                     outside.put(io.getParentID(), n == null ? 1 : n + 1);
                     continue;
@@ -102,19 +113,19 @@ final class CmsWebiReader {
                 }
                 result.add(d);
             }
-            log.info("CMS'ten okunan Webi: " + seen + ", Public Folders altında: " + result.size());
+            log.info("CMS'ten okunan Webi: " + seen + ", kapsamda: " + result.size());
             if (page.size() < PAGE) break;
         }
         logOutside(folders, outside);
         return result;
     }
 
-    /** Teşhis: Public Folders dışında sayılan raporların en çok görülen 10 üst klasörü ve zincirleri. */
+    /** Teşhis: kapsam dışında sayılan raporların en çok görülen 10 üst klasörü ve zincirleri. */
     private void logOutside(CmsFolderPaths folders, Map<Integer, Integer> outside) {
         if (outside.isEmpty()) return;
         List<Map.Entry<Integer, Integer>> list = new ArrayList<>(outside.entrySet());
         list.sort((a, b) -> b.getValue() - a.getValue());
-        log.info("Public Folders dışında sayılan rapor: " + sum(outside) + ", farklı üst klasör: " + outside.size()
+        log.info("Kapsam dışında sayılan rapor: " + sum(outside) + ", farklı üst klasör: " + outside.size()
                 + ". En çok görülenler:");
         for (int i = 0; i < Math.min(10, list.size()); i++) {
             Map.Entry<Integer, Integer> e = list.get(i);

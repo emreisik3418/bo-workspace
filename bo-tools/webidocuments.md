@@ -1,6 +1,6 @@
 # Webi rapor envanteri (WebiDocumentsApp)
 
-Public Folders altındaki Webi raporlarının sorgu (data provider) ve universe bilgilerini
+Webi raporlarının (varsayılan: Public Folders + kişisel klasörler + Inbox) sorgu (data provider) ve universe bilgilerini
 `EXT.EXT_TBOE_SDK_METADATA_WEBIREP` tablosuna yazar. **Bir satır = bir raporun bir sorgusu.**
 Günlük çalışacak şekilde **artımlıdır** (bkz. "Günlük çalışma").
 
@@ -55,7 +55,7 @@ Her ortamda önce DB'deki mevcut durum (`CUID` → `UPDATED_TIME`) okunur, CMS l
 | CUID, NAME, DESCRIPTION, KEYWORD | `CI_INFOOBJECTS` `SI_KIND='Webi'`, `SI_INSTANCE=0` |
 | OWNER | `SI_OWNER` |
 | CREATION_TIME / UPDATED_TIME | `SI_CREATION_TIME` / `SI_UPDATE_TS` |
-| PATH | Klasör yolu, rapor adı hariç, başta `/` yok (eski uygulamayla aynı): `Public Folders/AKBANK/Risk` |
+| PATH | Klasör yolu, rapor adı hariç, başta `/` yok: `Public Folders/AKBANK/Risk`, kişisel klasör `User Folders/<kullanıcı>/Analiz`, Inbox `User <kullanıcı>'s Inbox` (eski uygulamayla aynı) |
 | QUERY_ID, QUERY_NAME | REST `GET /raylight/v1/documents/{SI_ID}/dataproviders` → `id` (DP0), `name` |
 | DATASOURCE_CUID, DATASOURCE_NAME | Sorgunun `dataSourceId` (SI_ID) → CMS'te `CI_APPOBJECTS`, yoksa `CI_INFOOBJECTS` |
 | SYSTEM | CMS sunucusu, **portsuz** (eski uygulamayla aynı): `WBO42GMP03`. Önceki sürümün portlu yazdığı satırlar ilk `--apply`'da bir kez taşınır (UPDATE; yetki yoksa INSERT ... SELECT + DELETE) |
@@ -83,6 +83,10 @@ universe başına bir satır yazılır, QUERY alanları boş kalır. Sorgusu / u
   "system": { "cms": "BO-SUNUCU:6400", "biprwsUrl": "https://REST-SUNUCU:6405/biprws", "restToken": "rest" }
   ```
   `restToken` verilirse sadece o yöntem kullanılır (çalışmayan yöntemler boşuna denenmez).
+- `--scope all|public`: **all (varsayılan)** = Public Folders + kişisel klasörler (FavoritesFolder) + Inbox;
+  `public` = sadece Public Folders. Adı `~` ile başlayan sistem klasörleri (ör. `~WebIntelligence`, otomatik kayıt)
+  varsayılan olarak alınmaz; almak için `--include-temp`. Kişisel / Inbox raporlarını REST'ten okumak için BO kullanıcısının
+  bu klasörlerde görme yetkisi olmalı (yoksa rapor REST hatası verir, CMS universe bilgisiyle yazılır).
 - `--folder`, `--limit`: test için. `--apply` ile kullanılabilir (sadece o raporlar yazılır); liste eksik olduğu için **silme yapılmaz**.
 - `--no-query`: REST'e gitmeden yalnız CMS (hızlı); satır = rapor × universe, QUERY alanları boş.
 - `--apply`: **verilmezse DRY-RUN**, DB'ye yazılmaz, sadece CSV.
