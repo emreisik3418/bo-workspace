@@ -375,7 +375,9 @@ public final class WebiDocumentsApp {
                                         }
                                     }
                                 } finally {
-                                    closeQuietly(rest, d.id, log);   // hata olsa da olmasa da rapor hemen kapatılır
+                                    // rapor hemen kapatılır; açılamayan (WIS 30951 / 30953) rapor zaten açık değil, kapatılmaz
+                                    // (kapatma denemesi "does not exist" uyarısı üretiyordu)
+                                    if (!docError) closeQuietly(rest, d.id, log);
                                 }
                                 if (restError == null) {
                                     rows = buildRows(d, dps, null);
@@ -464,8 +466,9 @@ public final class WebiDocumentsApp {
 
                     if (retryOk > 0) log.info("Yeni REST oturumuyla kurtarılan rapor: " + retryOk);
                     if (docErrors > 0) {
-                        log.info("Dosyası depoda olmayan rapor: " + docErrors + " (QUERY_NAME = '" + WebiDocumentRow.NO_FILE_MARKER
-                                + "' olarak yazıldı; rapor CMS'te değişmedikçe tekrar denenmez, işin sonucunu etkilemez)");
+                        log.info("Açılamayan rapor (dosya yok / yedeğin aslı yok): " + docErrors + " (QUERY_NAME = '"
+                                + WebiDocumentRow.NO_FILE_MARKER + "' / '" + WebiDocumentRow.NO_ORIGINAL_MARKER
+                                + "'; rapor CMS'te değişmedikçe tekrar denenmez, işin sonucunu etkilemez)");
                     }
                     log.info(String.format("[%s] Sonuç: işlenen %d / %d, yazılan %d rapor (%d satır), değişmeyen %d,"
                                     + " dosyası yok %d, REST hatası %d (DB'deki korunan %d), DB hatası %d, silinen rapor %d%s",
@@ -609,19 +612,21 @@ public final class WebiDocumentsApp {
         return s.replaceAll("[^A-Za-z0-9._-]", "_");
     }
 
+    /** Açılamayan rapor (WIS 30951 / 30953): CMS universe bilgisiyle satırlar, QUERY_NAME işaretli, DURUM NO_FILE. */
+    static List<WebiDocumentRow> buildNoFileRows(WebiDocument d, String restError) {
+        List<WebiDocumentRow> rows = buildRows(d, null, restError);
+        String marker = WebiDocumentRow.markerFor(restError);
+        for (WebiDocumentRow r : rows) {
+            r.status = WebiDocumentRow.S_NO_FILE;
+            r.queryName = marker;
+        }
+        return rows;
+    }
+
     /**
      * REST'ten gelen sorgulardan satırlar. providers null ise (REST hatası / --no-query) CMS'teki universe'lerden:
      * universe başına bir satır, QUERY alanları boş. Sorgusu / universe'ü olmayan rapor yine tek satır olarak yazılır.
      */
-    /** Dosyası depoda olmayan rapor: CMS universe bilgisiyle satırlar, QUERY_NAME işaretli, DURUM NO_FILE. */
-    static List<WebiDocumentRow> buildNoFileRows(WebiDocument d, String restError) {
-        List<WebiDocumentRow> rows = buildRows(d, null, restError);
-        for (WebiDocumentRow r : rows) {
-            r.status = WebiDocumentRow.S_NO_FILE;
-            r.queryName = WebiDocumentRow.NO_FILE_MARKER;
-        }
-        return rows;
-    }
 
     static List<WebiDocumentRow> buildRows(WebiDocument d, List<WebiRestClient.DataProvider> providers, String restError) {
         List<WebiDocumentRow> out = new ArrayList<>();

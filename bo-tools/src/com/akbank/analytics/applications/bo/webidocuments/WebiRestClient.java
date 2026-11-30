@@ -119,11 +119,13 @@ final class WebiRestClient {
     /**
      * Raporun kendisinden kaynaklanan hata mı (oturumla ilgisi yok, yeni oturumla da düzelmez)?
      *   WIS 30951: "The document cannot be retrieved from the File Repository Server" (dosya depoda yok)
+     *   WIS 30953: "This backup document can't be opened because it requires the original document that can't be found"
      */
     static boolean isDocumentError(Exception e) {
         if (!(e instanceof HttpStatusException)) return false;
         String m = e.getMessage();
-        return m != null && (m.contains("WIS 30951") || m.contains("File Repository Server"));
+        return m != null && (m.contains("WIS 30951") || m.contains("File Repository Server")
+                || m.contains("WIS 30953") || m.contains("backup document"));
     }
 
     /**

@@ -158,11 +158,12 @@ final class WebiDocumentsDao {
         Map<String, int[]> counts = new HashMap<>();   // {satır, sorgusu boş, okunamayan tarih}
         Map<String, Integer> patterns = new HashMap<>();
         // 5. kolon: dosyası depoda olmayan rapor işareti (QUERY_NAME metni okunmaz: Türkçe karakter sorunu olmasın)
-        String sql = "SELECT CUID, UPDATED_TIME, QUERY_ID, ROW_ID, CASE WHEN QUERY_NAME = ? THEN 1 ELSE 0 END FROM "
+        String sql = "SELECT CUID, UPDATED_TIME, QUERY_ID, ROW_ID, CASE WHEN QUERY_NAME IN (?, ?) THEN 1 ELSE 0 END FROM "
                 + table + " WHERE SYSTEM = ?";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, WebiDocumentRow.NO_FILE_MARKER);
-            ps.setString(2, system);
+            ps.setString(2, WebiDocumentRow.NO_ORIGINAL_MARKER);
+            ps.setString(3, system);
             ps.setFetchSize(5000);
             try (ResultSet rs = ps.executeQuery()) {
                 while (rs.next()) {

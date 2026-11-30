@@ -127,12 +127,14 @@ ORDER BY 2, 3, 1;
 -- -------------------------------------------------------------------------------------
 -- 6) Yeni tabloda veri kaynagi bos olanlarin sebebi
 --    DOSYA_YOK            : dosyasi depoda olmayan rapor (WIS 30951)
+--    YEDEGIN_ASLI_YOK     : yedek rapor, asil rapor silinmis (WIS 30953)
 --    SORGUSU_YOK          : raporda sorgu yok
 --    UNIVERSE_DISI_KAYNAK : Excel, serbest SQL, BEx vb. (universe degil)
 -- -------------------------------------------------------------------------------------
 SELECT SYS AS SYSTEM, SEBEP, COUNT(DISTINCT CUID) AS RAPOR
 FROM (SELECT REGEXP_REPLACE(SYSTEM, ':[0-9]+$', '') SYS, CUID,
              CASE WHEN QUERY_NAME = 'FILE NOT FOUND (WIS 30951)' THEN 'DOSYA_YOK'
+                  WHEN QUERY_NAME = 'ORIGINAL NOT FOUND (WIS 30953)' THEN 'YEDEGIN_ASLI_YOK'
                   WHEN QUERY_ID IS NULL                          THEN 'SORGUSU_YOK'
                   ELSE                                                'UNIVERSE_DISI_KAYNAK' END AS SEBEP
       FROM YENI_TABLO
@@ -142,9 +144,9 @@ ORDER BY 1, 3 DESC;
 
 
 -- -------------------------------------------------------------------------------------
--- 7) Dosyasi depoda olmayan raporlarin listesi (yeni tablo)
+-- 7) Acilamayan raporlarin listesi (yeni tablo): dosya yok (WIS 30951) / yedegin asli yok (WIS 30953)
 -- -------------------------------------------------------------------------------------
-SELECT DISTINCT SYSTEM, CUID, NAME, PATH
+SELECT DISTINCT SYSTEM, QUERY_NAME AS SEBEP, CUID, NAME, PATH
 FROM YENI_TABLO
-WHERE QUERY_NAME = 'FILE NOT FOUND (WIS 30951)'
-ORDER BY 1, 4, 3;
+WHERE QUERY_NAME IN ('FILE NOT FOUND (WIS 30951)', 'ORIGINAL NOT FOUND (WIS 30953)')
+ORDER BY 1, 2, 5, 4;
