@@ -20,6 +20,8 @@ Yeni bir oturuma başlarken önce bunu oku. Kullanıcıyla Türkçe konuş.
     "User Folders/<kullanıcı>/..." + Inbox "User <kullanıcı>'s Inbox"; `--scope public`; `~` sistem klasörleri hariç, `--include-temp`) sorgu (data provider) + universe
     bilgilerini `EXT.EXT_TBOE_SDK_METADATA_WEBIREP` tablosuna yazar (satır = rapor x sorgu). Günlük ARTIMLI:
     UPDATED_TIME aynıysa dokunma, yeni/değişen/sorgusu boş olanı rapor başına sil+yaz+COMMIT, CMS'te olmayanı sil (%10 koruması);
+    klasör adı değişince / rapor taşınınca UPDATED_TIME DEĞİŞMİYOR: PATH (TO_NCHAR ile okunur) ayrıca karşılaştırılır, farklıysa
+    REST'siz sadece PATH güncellenir (UPDATE; ORA-01031 ise ROWID + INSERT..SELECT + DELETE); karşılaştırmada CMS yolu ISO-8859-9'a çevrilir.
     her rapor işlenince REST'te kapatılır; REST hatasında oturum yenilenip bir kez daha denenir, 1000 raporda bir düzenli yenileme.
     WIS 30951 (dosya FRS'de yok; silinen raporların yedekleri, SI_ID'leri ardışık gruplar halinde) rapor hatasıdır: oturum yenilenmez,
     art arda sayacına ve çıkış koduna girmez; QUERY_NAME='FILE NOT FOUND (WIS 30951)' işaretiyle yazılır. Aynısı WIS 30953 (yedek rapor,

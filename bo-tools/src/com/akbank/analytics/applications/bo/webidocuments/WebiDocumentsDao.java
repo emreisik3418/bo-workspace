@@ -157,9 +157,11 @@ final class WebiDocumentsDao {
         Map<String, Date> maxDate = new HashMap<>();
         Map<String, int[]> counts = new HashMap<>();   // {satır, sorgusu boş, okunamayan tarih}
         Map<String, Integer> patterns = new HashMap<>();
+        Map<String, String> paths = new HashMap<>();
         // 5. kolon: dosyası depoda olmayan rapor işareti (QUERY_NAME metni okunmaz: Türkçe karakter sorunu olmasın)
-        String sql = "SELECT CUID, UPDATED_TIME, QUERY_ID, ROW_ID, CASE WHEN QUERY_NAME IN (?, ?) THEN 1 ELSE 0 END FROM "
-                + table + " WHERE SYSTEM = ?";
+        // 6. kolon: PATH, TO_NCHAR ile (Türkçe karakterli metin düz okunursa "Non supported character set" atar)
+        String sql = "SELECT CUID, UPDATED_TIME, QUERY_ID, ROW_ID, CASE WHEN QUERY_NAME IN (?, ?) THEN 1 ELSE 0 END,"
+                + " TO_NCHAR(PATH) FROM " + table + " WHERE SYSTEM = ?";
         try (PreparedStatement ps = c.prepareStatement(sql)) {
             ps.setString(1, WebiDocumentRow.NO_FILE_MARKER);
             ps.setString(2, WebiDocumentRow.NO_ORIGINAL_MARKER);
@@ -194,6 +196,7 @@ final class WebiDocumentsDao {
                     String queryId = rs.getString(3);
                     String rowId = rs.getString(4);
                     boolean noFile = rs.getInt(5) == 1;
+                    String path = rs.getString(6);
                     info.rows++;
                     if (rowId != null) {
                         try {
@@ -208,6 +211,10 @@ final class WebiDocumentsDao {
                     k[0]++;
                     if (queryId == null && !noFile) k[1]++;   // işaretli (dosyası yok) satırlar tekrar denenmez
                     if (unparsed) k[2]++;
+                    String p0 = paths.get(cuid);
+                    String pv = path == null ? "" : path;
+                    if (p0 == null) paths.put(cuid, pv);
+                    else if (!p0.equals(pv)) paths.put(cuid, PATH_MIXED);   // raporun satırlarında farklı yollar: düzelt
                     Date m = maxDate.get(cuid);
                     if (updated != null && (m == null || updated.after(m))) maxDate.put(cuid, updated);
                 }
@@ -227,9 +234,88 @@ final class WebiDocumentsDao {
         Map<String, SyncPlan.DbState> m = new HashMap<>();
         for (Map.Entry<String, int[]> e : counts.entrySet()) {
             int[] k = e.getValue();
-            m.put(e.getKey(), new SyncPlan.DbState(maxDate.get(e.getKey()), k[0], k[1], k[2] > 0));
+            m.put(e.getKey(), new SyncPlan.DbState(maxDate.get(e.getKey()), k[0], k[1], k[2] > 0,
+                    paths.get(e.getKey()), true));
         }
         return m;
+    }
+
+    /** Bir raporun satırlarında farklı PATH değerleri varsa konan işaret (hiçbir gerçek yolla eşleşmez). */
+    static final String PATH_MIXED = "\u0000PATH_MIXED";
+
+    /** UPDATE yetkisi yok bilgisi (ilk ORA hatasından sonra UPDATE tekrar denenmez). */
+    private boolean updateDenied;
+
+    boolean isUpdateDenied() { return updateDenied; }
+
+    /**
+     * Raporun PATH'ini değiştirir (REST'e gitmeden; klasör yeniden adlandırılmış / rapor taşınmış). Önce UPDATE; UPDATE
+     * yetkisi yoksa aynı transaction'da eski satırların ROWID'leri alınır, INSERT ... SELECT (PATH yeni değerle) ve
+     * eski satırlar ROWID ile silinir — veri sunucuda kopyalanır, karakter seti sorunu olmaz. COMMIT eder; dönen: satır.
+     */
+    int updatePath(Connection c, String system, String cuid, String path) throws SQLException {
+        String newPath = cut(path, LEN_PATH);
+        boolean oldAuto = c.getAutoCommit();
+        c.setAutoCommit(false);
+        try {
+            if (!updateDenied) {
+                try (PreparedStatement up = c.prepareStatement("UPDATE " + table + " SET PATH = ? WHERE SYSTEM = ? AND CUID = ?")) {
+                    up.setString(1, newPath);
+                    up.setString(2, system);
+                    up.setString(3, cuid);
+                    int n = up.executeUpdate();
+                    c.commit();
+                    return n;
+                } catch (SQLException e) {
+                    try { c.rollback(); } catch (SQLException ignore) { /* asıl hata önemli */ }
+                    if (e.getErrorCode() != 1031 || allColumns.isEmpty()) throw e;   // ORA-01031 dışındaki hata gerçek hata
+                    updateDenied = true;
+                }
+            }
+            java.util.List<String> rowids = new java.util.ArrayList<>();
+            try (PreparedStatement sel = c.prepareStatement("SELECT ROWID FROM " + table + " WHERE SYSTEM = ? AND CUID = ?")) {
+                sel.setString(1, system);
+                sel.setString(2, cuid);
+                try (ResultSet rs = sel.executeQuery()) {
+                    while (rs.next()) rowids.add(rs.getString(1));
+                }
+            }
+            if (rowids.isEmpty()) {
+                c.commit();
+                return 0;
+            }
+            StringBuilder cols = new StringBuilder();
+            StringBuilder selCols = new StringBuilder();
+            for (String col : allColumns) {
+                if (cols.length() > 0) {
+                    cols.append(", ");
+                    selCols.append(", ");
+                }
+                cols.append(col);
+                selCols.append(col.equals("PATH") ? "?" : col);
+            }
+            try (PreparedStatement ins = c.prepareStatement("INSERT INTO " + table + " (" + cols + ") SELECT " + selCols
+                    + " FROM " + table + " WHERE SYSTEM = ? AND CUID = ?")) {
+                ins.setString(1, newPath);
+                ins.setString(2, system);
+                ins.setString(3, cuid);
+                ins.executeUpdate();
+            }
+            try (PreparedStatement del = c.prepareStatement("DELETE FROM " + table + " WHERE ROWID = CHARTOROWID(?)")) {
+                for (String r : rowids) {
+                    del.setString(1, r);
+                    del.addBatch();
+                }
+                del.executeBatch();
+            }
+            c.commit();
+            return rowids.size();
+        } catch (SQLException | RuntimeException e) {
+            try { c.rollback(); } catch (SQLException ignore) { /* asıl hata önemli */ }
+            throw e;
+        } finally {
+            try { c.setAutoCommit(oldAuto); } catch (SQLException ignore) { /* bağlantı kopmuş olabilir */ }
+        }
     }
 
     /** Bir raporun satırlarını değiştirir ve COMMIT eder. Dönen: {silinen, eklenen}. Hata olursa rollback. */

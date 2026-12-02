@@ -12,6 +12,7 @@ Her ortamda önce DB'deki mevcut durum (`CUID` → `UPDATED_TIME`) okunur, CMS l
 | `NEW`: DB'de yok | REST'ten sorgular okunur, yazılır |
 | `CHANGED`: `UPDATED_TIME` farklı | Raporun eski satırları silinir, yenileri yazılır |
 | `RETRY`: DB'de sorgusu boş satırı var | Tekrar denenir (önceki REST hatası, `--no-query`, sorgusuz rapor); `FILE NOT FOUND` / `ORIGINAL NOT FOUND` işaretliler hariç |
+| `PATH_CHANGED`: rapor aynı, yolu farklı | Klasör yeniden adlandırılmış / rapor taşınmış (bu durumda `UPDATED_TIME` değişmiyor): REST'e gidilmez, sadece `PATH` güncellenir (UPDATE; yetki yoksa INSERT ... SELECT + DELETE) |
 | `UNCHANGED`: aynı | **Dokunulmaz, REST'e gidilmez** (günlük çalışmayı hızlandıran kısım) |
 | CMS listesinde yok | DB'den silinir (`DELETED`); sadece liste tam okunduysa |
 
@@ -105,7 +106,7 @@ universe başına bir satır yazılır, QUERY alanları boş kalır. Sorgusu / u
   `ISLEM`, `DURUM`, `DATASOURCE_TYPE`, `DATASOURCE_ID`, `NOT`. Değişmeyen raporlar CSV'ye yazılmaz (sadece sayısı logda).
 - `logs\webidocuments_*.log`
 
-**ISLEM:** `NEW`, `CHANGED`, `RETRY` (yazıldı / dry-run'da yazılacak), `FAILED` (DB hatası), `SKIPPED` (REST hatası,
+**ISLEM:** `NEW`, `CHANGED`, `RETRY`, `PATH_CHANGED` (NOT kolonunda eski yol) (yazıldı / dry-run'da yazılacak), `FAILED` (DB hatası), `SKIPPED` (REST hatası,
 DB'deki satırlar korundu), `DELETED` / `DELETE` (dry-run) / `DELETE_SKIPPED` (silme koruması).
 
 **DURUM (satır):** `NO_FILE` (rapor açılamıyor: WIS 30951 / 30953, işaretli), `QUERY` (REST'ten sorgu okundu), `NO_QUERY` (raporda sorgu yok), `CMS_ONLY` (--no-query),

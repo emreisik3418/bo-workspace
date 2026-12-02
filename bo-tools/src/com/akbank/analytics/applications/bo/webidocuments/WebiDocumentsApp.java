@@ -297,13 +297,40 @@ public final class WebiDocumentsApp {
                 SyncPlan plan = SyncPlan.build(docs, existing, o.full, listIsFull);
                 log.info("Plan: " + plan);
                 List<WebiDocument> work = new ArrayList<>();
+                List<WebiDocument> pathWork = new ArrayList<>();   // sadece yolu değişenler: REST'e gidilmez
                 for (Map.Entry<WebiDocument, SyncPlan.Action> e : plan.actions.entrySet()) {
-                    if (e.getValue() != SyncPlan.Action.UNCHANGED) work.add(e.getKey());
+                    if (e.getValue() == SyncPlan.Action.PATH_CHANGED) pathWork.add(e.getKey());
+                    else if (e.getValue() != SyncPlan.Action.UNCHANGED) work.add(e.getKey());
                 }
 
                 Path csvPath = o.base.resolve("reports").resolve("webidocuments_" + fileSafe(cms) + "_" + o.stamp + ".csv");
                 try (CsvOut csv = new CsvOut(csvPath, system, o.exportDate)) {
                     log.info("CSV (rapor rapor yazılıyor): " + csvPath);
+
+                    // ---- 3b) Sadece yolu değişen raporlar: PATH güncellenir, REST'e gidilmez
+                    int pathUpdated = 0, pathFailed = 0;
+                    for (WebiDocument d : pathWork) {
+                        String old = existing.get(d.cuid) == null ? null : existing.get(d.cuid).path;
+                        String note = "eski yol: " + (WebiDocumentsDao.PATH_MIXED.equals(old) ? "(satirlarda farkli)" : old);
+                        if (o.apply) {
+                            try {
+                                updatePath(o, db, system, d);
+                                pathUpdated++;
+                                csv.doc("PATH_CHANGED", d, note);
+                            } catch (SQLException e) {
+                                pathFailed++;
+                                csv.doc("FAILED", d, note + " | DB: " + RunLog.describe(e));
+                                log.error("[" + d.cuid + "] " + d.name + " yolu güncellenemedi", e);
+                            }
+                        } else {
+                            csv.doc("PATH_CHANGED", d, note);
+                        }
+                    }
+                    if (!pathWork.isEmpty()) {
+                        log.info("Yolu değişen rapor: " + pathWork.size() + (o.apply ? " (güncellenen " + pathUpdated
+                                + ", hata " + pathFailed + (o.dao.isUpdateDenied() ? "; UPDATE yetkisi yok, INSERT+DELETE ile" : "")
+                                + ")" : " (DRY-RUN: güncellenmedi)"));
+                    }
 
                     // ---- 4) REST bağlantısı (işlenecek rapor varsa)
                     WebiRestClient rest = null;
@@ -470,13 +497,15 @@ public final class WebiDocumentsApp {
                                 + WebiDocumentRow.NO_FILE_MARKER + "' / '" + WebiDocumentRow.NO_ORIGINAL_MARKER
                                 + "'; rapor CMS'te değişmedikçe tekrar denenmez, işin sonucunu etkilemez)");
                     }
-                    log.info(String.format("[%s] Sonuç: işlenen %d / %d, yazılan %d rapor (%d satır), değişmeyen %d,"
-                                    + " dosyası yok %d, REST hatası %d (DB'deki korunan %d), DB hatası %d, silinen rapor %d%s",
-                            cms, done, work.size(), written, writtenRows, plan.count(SyncPlan.Action.UNCHANGED),
-                            docErrors, restFailed, kept, dbFailed, deleteSkipped ? 0 : (o.apply ? plan.toDelete.size() : 0),
+                    log.info(String.format("[%s] Sonuç: işlenen %d / %d, yazılan %d rapor (%d satır), yolu güncellenen %d,"
+                                    + " değişmeyen %d, dosyası yok %d, REST hatası %d (DB'deki korunan %d), DB hatası %d,"
+                                    + " silinen rapor %d%s",
+                            cms, done, work.size(), written, writtenRows, pathUpdated, plan.count(SyncPlan.Action.UNCHANGED),
+                            docErrors, restFailed, kept, dbFailed + pathFailed,
+                            deleteSkipped ? 0 : (o.apply ? plan.toDelete.size() : 0),
                             o.apply ? "" : " (DRY-RUN: DB'ye yazılmadı)"));
                     if (aborted) return 2;
-                    return restFailed > 0 || dbFailed > 0 || deleteSkipped ? 1 : 0;
+                    return restFailed > 0 || dbFailed > 0 || pathFailed > 0 || deleteSkipped ? 1 : 0;
                 }
             }
         }
@@ -561,6 +590,16 @@ public final class WebiDocumentsApp {
         } catch (SQLException e) {
             db.reset();
             o.dao.replaceDocument(db.get(), cms, d.cuid, o.exportDate, rows);
+        }
+    }
+
+    /** Bağlantı koptuysa bir kez yeniden bağlanıp tekrar dener. */
+    private static void updatePath(Opts o, Db db, String system, WebiDocument d) throws SQLException {
+        try {
+            o.dao.updatePath(db.get(), system, d.cuid, d.path);
+        } catch (SQLException e) {
+            db.reset();
+            o.dao.updatePath(db.get(), system, d.cuid, d.path);
         }
     }
 

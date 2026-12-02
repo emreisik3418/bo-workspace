@@ -12,7 +12,7 @@ import java.util.List;
 /**
  * Rapor rapor yazılan CSV (her raporda flush: iş yarıda kesilse de o ana kadarki satırlar dosyada kalır).
  * Excel'de doğrudan açılsın diye UTF-8 BOM + ';' ayraç.
- * ISLEM: NEW / CHANGED / RETRY / DELETE (dry-run) / DELETED / FAILED / SKIPPED
+ * ISLEM: NEW / CHANGED / RETRY / PATH_CHANGED / DELETE (dry-run) / DELETED / FAILED / SKIPPED
  */
 final class CsvOut implements AutoCloseable {
 
