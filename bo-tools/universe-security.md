@@ -23,13 +23,21 @@ Excel'de 3 kolon: **UNIVERSE | GRUP | ACCESS_LEVEL**. Başlık satırı olabilir
 |---|---|---|
 | /Universes/AKBANK/Risk/Kredi.unx | Risk Analistleri | Universe Kullanım |
 | AKBANK\Satis | Satış Ekibi | |
+| AZx3KqLm9PqRsTuVwXyZ01 | 4512 | 12 |
 
 - Kaydetme: Excel → Farklı Kaydet → **CSV (noktalı virgülle ayrılmış)** veya **CSV UTF-8**. Ya da hücreleri kopyalayıp
   Not Defteri'ne yapıştırıp `.txt` kaydedin (TAB ayraçlı olur). Türkçe karakterler her üç durumda da doğru okunur.
-- **UNIVERSE**: CMS yolu (`/Universes/...`, `Universes/` ve `.unx` yazmak isteğe bağlı, `\` de olur) veya universe CUID'i.
-  Yol önce birebir, bulunamazsa büyük/küçük harf duyarsız aranır.
-- **GRUP**: CMC'deki grup adı (birebir, yoksa büyük/küçük harf duyarsız).
-- **ACCESS_LEVEL**: CMC > Access Levels'taki ad. Boşsa `--access-level` ile verilen kullanılır.
+- **UNIVERSE**: CMS yolu (`/Universes/...`, `Universes/` ve `.unx` yazmak isteğe bağlı, `\` de olur), universe **CUID**'i
+  veya **SI_ID**'si (sadece rakam). Yol önce birebir, bulunamazsa büyük/küçük harf duyarsız aranır.
+- **GRUP**: CMC'deki grup adı, grubun **CUID**'i veya **SI_ID**'si.
+- **ACCESS_LEVEL**: CMC > Access Levels'taki ad, **CUID** veya **SI_ID**. Boşsa `--access-level` ile verilen kullanılır
+  (`--access-level` de ad / CUID / SI_ID olabilir).
+- Arama sırası (grup / access level): sadece rakamsa önce SI_ID; sonra CUID; sonra ad (birebir, yoksa büyük/küçük harf
+  duyarsız). Raporda eşleşen nesnenin CMS'teki adı `GRUP_CMS_AD` / `ACCESS_LEVEL_CMS_AD` kolonlarında görünür:
+  ID/CUID ile çalışırken dry-run'da bu kolonları mutlaka kontrol edin.
+- **Ortamlar arası dikkat:** SI_ID'ler her ortamda farklıdır; **prod'daki** SI_ID'leri kullanın (CMC > Properties).
+  CUID'ler ancak nesne Promotion Management / LCM ile taşındıysa dev ve prod'da aynıdır. Universe'ler IDT'den prod'a
+  ayrıca yayınlandıysa CUID'leri farklıdır; emin değilseniz yol kullanın ya da CUID'leri prod'dan alın.
 - Bir universe'e birden fazla grup için ayrı satırlar yazın. Aynı satır iki kez yazılmışsa bir kez işlenir.
 
 ## Parametreler
@@ -42,7 +50,8 @@ Excel'de 3 kolon: **UNIVERSE | GRUP | ACCESS_LEVEL**. Başlık satırı olabilir
 
 ## Çıktılar
 - `reports\universe_security_<zaman>.csv`: satır satır plan / sonuç
-  (`DURUM;SATIR;UNIVERSE_LISTE;UNIVERSE_YOL;UNIVERSE_CUID;UNIVERSE_SI_ID;GRUP;GRUP_ID;ACCESS_LEVEL;ACCESS_LEVEL_ID;NOT`).
+  (`DURUM;SATIR;UNIVERSE_LISTE;UNIVERSE_YOL;UNIVERSE_CUID;UNIVERSE_SI_ID;GRUP_LISTE;GRUP_ID;GRUP_CMS_AD;`
+  `ACCESS_LEVEL_LISTE;ACCESS_LEVEL_ID;ACCESS_LEVEL_CMS_AD;NOT`).
 - `reports\universe_security_backup_<zaman>.csv`: listedeki universe'lerin **çalıştırma öncesi** açık yetkileri
   (principal + access level). Advanced rights burada yer almaz; uygulama onlara zaten dokunmaz.
 - `logs\universe_security_*.log`

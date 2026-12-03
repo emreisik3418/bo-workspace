@@ -93,6 +93,13 @@ public final class UniverseTree {
     public List<Node> find(UniverseRef ref) {
         index();
         List<Node> r = new ArrayList<>();
+        if (ref.isSiId()) {
+            try {
+                Node n = nodes.get(Integer.parseInt(ref.getValue()));
+                if (n != null && n.universe && pathOf(n.id) != null) r.add(n);
+            } catch (NumberFormatException ignored) { }
+            return r;
+        }
         if (ref.isCuid()) {
             Node n = byCuid.get(ref.getValue());
             if (n != null) r.add(n);

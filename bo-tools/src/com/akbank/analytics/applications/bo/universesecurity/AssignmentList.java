@@ -20,7 +20,8 @@ import java.util.Set;
  *
  * Her satır:  UNIVERSE ; GRUP ; ACCESS_LEVEL
  *   - Ayraç: TAB (Excel'den kopyala-yapıştır) veya ';' (Excel "CSV (noktalı virgülle ayrılmış)").
- *   - UNIVERSE: CMS yolu (/Universes/AKBANK/Satis.unx, AKBANK\Satis, ...) veya universe CUID'i.
+ *   - UNIVERSE: CMS yolu (/Universes/AKBANK/Satis.unx, AKBANK\Satis, ...), universe CUID'i veya SI_ID'si.
+ *   - GRUP / ACCESS_LEVEL: CMC'deki ad, CUID veya SI_ID.
  *   - ACCESS_LEVEL boşsa --access-level ile verilen varsayılan kullanılır.
  *   - Boş satırlar ve '#' ile başlayan satırlar atlanır. İlk satır başlıksa (2. hücrede "grup"/"group") atlanır.
  *   - Aynı (universe, grup, access level) birden fazla yazılmışsa bir kez işlenir.

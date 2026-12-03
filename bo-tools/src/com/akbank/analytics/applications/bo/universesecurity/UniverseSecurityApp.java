@@ -43,7 +43,8 @@ import java.util.TreeMap;
  * Kurallar:
  *   - Sadece ekler. Mevcut principal'lar, access level'lar, advanced rights ve inheritance olduğu gibi kalır.
  *   - Grup universe'te aynı access level ile zaten varsa dokunulmaz (ALREADY_ASSIGNED). Tekrar çalıştırmak güvenlidir.
- *   - Grup ve access level CMS'te birebir adla (yoksa büyük/küçük harf duyarsız) aranır; bulunamazsa satır atlanır.
+ *   - Grup ve access level: SI_ID (rakam), CUID veya ad olarak yazılabilir. Ad önce birebir, yoksa büyük/küçük harf
+ *     duyarsız aranır; bulunamazsa satır atlanır. Raporda CMS'teki gerçek ad da yazılır (GRUP_CMS_AD / ACCESS_LEVEL_CMS_AD).
  *   - Çalıştırmadan önce hedef universe'lerin mevcut explicit yetkileri yedek CSV'ye yazılır.
  *   - --apply sonrası universe'ler CMS'ten tekrar okunup atamanın görüldüğü doğrulanır.
  *   - Bir universe'te hata olursa o universe atlanır, diğerlerine devam edilir.
@@ -145,8 +146,8 @@ public final class UniverseSecurityApp {
             log.info("[" + cms + "] Bağlanıldı.");
 
             // ---- 2) CMS'ten gruplar, access level'lar, universe ağacı
-            NameIndex groups = loadNames(store, "SELECT TOP 200000 SI_ID, SI_NAME FROM CI_SYSTEMOBJECTS WHERE SI_KIND='UserGroup'");
-            NameIndex levels = loadNames(store, "SELECT TOP 20000 SI_ID, SI_NAME FROM CI_SYSTEMOBJECTS WHERE SI_KIND='CustomRole'");
+            NameIndex groups = loadNames(store, "SELECT TOP 200000 SI_ID, SI_NAME, SI_CUID FROM CI_SYSTEMOBJECTS WHERE SI_KIND='UserGroup'");
+            NameIndex levels = loadNames(store, "SELECT TOP 20000 SI_ID, SI_NAME, SI_CUID FROM CI_SYSTEMOBJECTS WHERE SI_KIND='CustomRole'");
             UniverseTree tree = loadTree(store);
             log.info("CMS: " + groups.size() + " grup, " + levels.size() + " access level, " + tree.universeCount() + " UNX universe.");
 
@@ -167,11 +168,13 @@ public final class UniverseSecurityApp {
                 if (g.isEmpty()) { r.status = S_GROUP_NOT_FOUND; continue; }
                 if (g.size() > 1) { r.status = S_GROUP_AMBIGUOUS; r.note = "SI_ID: " + g; continue; }
                 r.groupId = g.get(0);
+                r.groupName = groups.name(r.groupId);
 
                 List<Integer> l = levels.find(e.accessLevel);
                 if (l.isEmpty()) { r.status = S_LEVEL_NOT_FOUND; continue; }
                 if (l.size() > 1) { r.status = S_LEVEL_AMBIGUOUS; r.note = "SI_ID: " + l; continue; }
                 r.levelId = l.get(0);
+                r.levelName = levels.name(r.levelId);
 
                 List<Row> lr = byUniverse.get(r.universeId);
                 if (lr == null) byUniverse.put(r.universeId, lr = new ArrayList<>());
@@ -305,7 +308,7 @@ public final class UniverseSecurityApp {
         NameIndex idx = new NameIndex();
         for (Object x : store.query(query)) {
             IInfoObject o = (IInfoObject) x;
-            idx.add(o.getID(), o.getTitle());
+            idx.add(o.getID(), o.getTitle(), o.getCUID());
         }
         return idx;
     }
@@ -329,17 +332,27 @@ public final class UniverseSecurityApp {
 
     // ------------------------------------------------------------------ Ad indeksi
 
-    /** SI_NAME -> SI_ID; önce birebir, yoksa Türkçe kurallarla büyük/küçük harf duyarsız arama. */
+    /**
+     * Grup / access level arama. Listedeki değer şunlardan biri olabilir:
+     *   - SI_ID   (sadece rakam, örn. 4512)  -> doğrudan ID
+     *   - CUID    (örn. AZx3Kq...)            -> SI_CUID
+     *   - ad      (CMC'deki ad)               -> önce birebir, yoksa Türkçe kurallarla büyük/küçük harf duyarsız
+     * Sadece rakamdan oluşan değer o SI_ID'de nesne yoksa ad olarak da aranır.
+     */
     static final class NameIndex {
         private final Map<String, List<Integer>> exact = new HashMap<>();
         private final Map<String, List<Integer>> upper = new HashMap<>();
+        private final Map<String, Integer> cuids = new HashMap<>();
         private final Map<Integer, String> names = new HashMap<>();
 
-        void add(int id, String name) {
+        void add(int id, String name) { add(id, name, null); }
+
+        void add(int id, String name, String cuid) {
             String n = name == null ? "" : name.trim();
             names.put(id, n);
             put(exact, n, id);
             put(upper, n.toUpperCase(TR), id);
+            if (cuid != null && !cuid.trim().isEmpty()) cuids.put(cuid.trim(), id);
         }
 
         private static void put(Map<String, List<Integer>> m, String k, int id) {
@@ -348,11 +361,21 @@ public final class UniverseSecurityApp {
             if (!l.contains(id)) l.add(id);
         }
 
-        List<Integer> find(String name) {
-            String n = name.trim();
+        List<Integer> find(String value) {
+            String n = value.trim();
+            List<Integer> r = new ArrayList<>();
+            if (n.matches("\\d{1,10}")) {
+                try {
+                    int id = Integer.parseInt(n);
+                    if (names.containsKey(id)) { r.add(id); return r; }
+                } catch (NumberFormatException ignored) { }
+            }
+            Integer byCuid = cuids.get(n);
+            if (byCuid != null) { r.add(byCuid); return r; }
             List<Integer> l = exact.get(n);
             if (l == null) l = upper.get(n.toUpperCase(TR));
-            return l == null ? new ArrayList<Integer>() : new ArrayList<>(l);
+            if (l != null) r.addAll(l);
+            return r;
         }
 
         String name(int id) { return names.get(id); }
@@ -405,13 +428,14 @@ public final class UniverseSecurityApp {
         Files.createDirectories(file.getParent());
         try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             w.write('﻿');
-            w.write("DURUM;SATIR;UNIVERSE_LISTE;UNIVERSE_YOL;UNIVERSE_CUID;UNIVERSE_SI_ID;GRUP;GRUP_ID;ACCESS_LEVEL;ACCESS_LEVEL_ID;NOT\r\n");
+            w.write("DURUM;SATIR;UNIVERSE_LISTE;UNIVERSE_YOL;UNIVERSE_CUID;UNIVERSE_SI_ID;GRUP_LISTE;GRUP_ID;GRUP_CMS_AD;ACCESS_LEVEL_LISTE;ACCESS_LEVEL_ID;ACCESS_LEVEL_CMS_AD;NOT\r\n");
             for (Row r : rows) {
                 AssignmentList.Entry e = r.entry;
                 w.write(cell(r.status) + ";" + (e == null ? "" : String.valueOf(e.line)) + ";"
                         + cell(e == null ? null : e.universe) + ";" + cell(r.universePath) + ";" + cell(r.universeCuid) + ";"
-                        + num(r.universeId) + ";" + cell(e == null ? null : e.group) + ";" + num(r.groupId) + ";"
-                        + cell(e == null ? null : e.accessLevel) + ";" + num(r.levelId) + ";" + cell(r.note) + "\r\n");
+                        + num(r.universeId) + ";" + cell(e == null ? null : e.group) + ";" + num(r.groupId) + ";" + cell(r.groupName) + ";"
+                        + cell(e == null ? null : e.accessLevel) + ";" + num(r.levelId) + ";" + cell(r.levelName) + ";"
+                        + cell(r.note) + "\r\n");
             }
         }
     }
@@ -452,7 +476,7 @@ public final class UniverseSecurityApp {
 
     static final class Row {
         final AssignmentList.Entry entry;
-        String status, note, universePath, universeCuid;
+        String status, note, universePath, universeCuid, groupName, levelName;
         int universeId, groupId, levelId;
 
         Row(AssignmentList.Entry entry) { this.entry = entry; }

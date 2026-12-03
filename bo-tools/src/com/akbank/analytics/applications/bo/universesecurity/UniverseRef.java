@@ -4,12 +4,13 @@ import java.util.Locale;
 import java.util.regex.Pattern;
 
 /**
- * Listedeki universe değeri: CMS yolu veya CUID.
+ * Listedeki universe değeri: CMS yolu, CUID veya SI_ID.
  *
  * Yol biçimleri (hepsi aynı universe'ü gösterir):
  *   /Universes/AKBANK/Satis.unx   Universes/AKBANK/Satis.unx   AKBANK/Satis.unx
  *   AKBANK\Satis.unx              AKBANK/Satis
  * Normal biçim: "/Universes/AKBANK/Satis.unx" ("Universes" bir kez, sonda .unx).
+ * Sadece rakamdan oluşan değer (en fazla 10 hane) SI_ID kabul edilir.
  * İçinde / veya \ olmayan, .unx ile bitmeyen ve CUID biçimine uyan değer CUID kabul edilir;
  * uymuyorsa kök klasördeki universe'ün adı sayılır.
  */
@@ -18,11 +19,15 @@ public final class UniverseRef {
     public static final String ROOT = "/Universes";
     private static final Pattern CUID = Pattern.compile("[A-Za-z0-9][A-Za-z0-9_.\\-]{9,63}");
 
-    private final boolean cuid;
-    private final String value;   // CUID veya normal yol
+    private static final Pattern SI_ID = Pattern.compile("\\d{1,10}");
 
-    private UniverseRef(boolean cuid, String value) {
+    private final boolean cuid;
+    private final boolean siId;
+    private final String value;   // CUID, SI_ID veya normal yol
+
+    private UniverseRef(boolean cuid, boolean siId, String value) {
         this.cuid = cuid;
+        this.siId = siId;
         this.value = value;
     }
 
@@ -30,10 +35,13 @@ public final class UniverseRef {
         String t = text == null ? "" : text.trim();
         boolean hasSlash = t.indexOf('/') >= 0 || t.indexOf('\\') >= 0;
         boolean endsUnx = t.toLowerCase(Locale.ROOT).endsWith(".unx");
-        if (!hasSlash && !endsUnx && CUID.matcher(t).matches()) {
-            return new UniverseRef(true, t);
+        if (SI_ID.matcher(t).matches()) {
+            return new UniverseRef(false, true, t);
         }
-        return new UniverseRef(false, normalizePath(t));
+        if (!hasSlash && !endsUnx && CUID.matcher(t).matches()) {
+            return new UniverseRef(true, false, t);
+        }
+        return new UniverseRef(false, false, normalizePath(t));
     }
 
     /** "AKBANK\\Satis" -> "/Universes/AKBANK/Satis.unx" */
@@ -61,10 +69,12 @@ public final class UniverseRef {
     }
 
     public boolean isCuid()  { return cuid; }
+    public boolean isSiId()  { return siId; }
     public String getValue() { return value; }
 
     /** Tekrar kontrolü için büyük/küçük harf duyarsız anahtar. */
     public String key() {
+        if (siId) return "I:" + Long.parseLong(value);
         return (cuid ? "C:" + value : "P:" + value.toUpperCase(Locale.ROOT));
     }
 
