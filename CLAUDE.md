@@ -13,6 +13,9 @@ Yeni bir oturuma başlarken önce bunu oku. Kullanıcıyla Türkçe konuş.
 - İşler:
   - `keyword` `ReportKeywordApp`: txt'deki rapor CUID'lerinin Keywords alanına etiket (`Arşiv`) ekler; dry-run / `--apply`,
     CSV yedek + doğrulama. SDK: `IInfoObject.getKeyword/setKeyword/save` (gerçek SDK'da henüz doğrulanmadı).
+  - `universesecurity` `UniverseSecurityApp`: liste (UNIVERSE;GRUP;ACCESS_LEVEL) ile UNX universe'lere CMC User Security
+    karşılığı grup + access level ekler (sadece ekler); dry-run / `--apply`, mevcut yetkilerin CSV yedeği + doğrulama.
+    SDK: `getSecurityInfo2().getExplicitPrincipals().add(id).getRoles().add(roleId)` + `infoStore.commit` (henüz doğrulanmadı).
 
 ## Çalışma şekli (kullanıcı ortamı)
 - Kullanıcı bir banka iş bilgisayarında çalışıyor. GitHub'dan **indiremiyor**; dosyaları repodan elle kopyala-yapıştır yapıyor.

@@ -1,0 +1,72 @@
+# Universe yetki atama (UniverseSecurityApp)
+
+Excel listesindeki UNX universe'lere **CMC > Universes > (universe) > User Security** karşılığı yetki verir:
+her satırdaki **grubu** universe'e principal olarak ekler ve **hazır access level**'ı atar.
+Sadece ekler: mevcut principal'lar, access level'lar, advanced rights ve inheritance olduğu gibi kalır.
+
+## Dosyalar (`src/com/akbank/analytics/applications/bo/universesecurity/`)
+| Dosya | İçerik |
+|---|---|
+| `UniverseSecurityApp.java` | Ana sınıf: liste → CMS'ten grup / access level / universe ağacı → plan + yedek CSV → (--apply) ekle → doğrula |
+| `AssignmentList.java` | Liste okuma (CSV / TAB'lı txt, UTF-8 veya Windows-1254 otomatik) |
+| `UniverseRef.java` | Universe değeri: CMS yolu veya CUID, yol normalleştirme |
+| `UniverseTree.java` | CMS'teki universe klasör ağacı, yol / CUID ile arama |
+| `SecurityOps.java` | SDK güvenlik çağrıları (`ISecurityInfo2`, `IExplicitPrincipals`, `IExplicitRoles`) — sadece burada |
+
+**Main class:** `com.akbank.analytics.applications.bo.universesecurity.UniverseSecurityApp`
+(VM options ve working directory için bkz. `README.md`). Toplu çalıştırma: `run_universe_security.bat`.
+
+## Liste dosyası
+Excel'de 3 kolon: **UNIVERSE | GRUP | ACCESS_LEVEL**. Başlık satırı olabilir (2. hücrede "grup"/"group" geçiyorsa atlanır).
+
+| UNIVERSE | GRUP | ACCESS_LEVEL |
+|---|---|---|
+| /Universes/AKBANK/Risk/Kredi.unx | Risk Analistleri | Universe Kullanım |
+| AKBANK\Satis | Satış Ekibi | |
+
+- Kaydetme: Excel → Farklı Kaydet → **CSV (noktalı virgülle ayrılmış)** veya **CSV UTF-8**. Ya da hücreleri kopyalayıp
+  Not Defteri'ne yapıştırıp `.txt` kaydedin (TAB ayraçlı olur). Türkçe karakterler her üç durumda da doğru okunur.
+- **UNIVERSE**: CMS yolu (`/Universes/...`, `Universes/` ve `.unx` yazmak isteğe bağlı, `\` de olur) veya universe CUID'i.
+  Yol önce birebir, bulunamazsa büyük/küçük harf duyarsız aranır.
+- **GRUP**: CMC'deki grup adı (birebir, yoksa büyük/küçük harf duyarsız).
+- **ACCESS_LEVEL**: CMC > Access Levels'taki ad. Boşsa `--access-level` ile verilen kullanılır.
+- Bir universe'e birden fazla grup için ayrı satırlar yazın. Aynı satır iki kez yazılmışsa bir kez işlenir.
+
+## Parametreler
+```
+<credentials.json> <liste.csv|txt> [--env HOST:6400] [--access-level Ad] [--apply]
+```
+- `--env`: credentials.json'da birden fazla ortam varsa zorunlu (**prod CMS'i seçtiğinizden emin olun**).
+- `--access-level`: ACCESS_LEVEL kolonu boş satırlar için varsayılan.
+- `--apply`: **verilmezse DRY-RUN**, CMS'te hiçbir şey değişmez.
+
+## Çıktılar
+- `reports\universe_security_<zaman>.csv`: satır satır plan / sonuç
+  (`DURUM;SATIR;UNIVERSE_LISTE;UNIVERSE_YOL;UNIVERSE_CUID;UNIVERSE_SI_ID;GRUP;GRUP_ID;ACCESS_LEVEL;ACCESS_LEVEL_ID;NOT`).
+- `reports\universe_security_backup_<zaman>.csv`: listedeki universe'lerin **çalıştırma öncesi** açık yetkileri
+  (principal + access level). Advanced rights burada yer almaz; uygulama onlara zaten dokunmaz.
+- `logs\universe_security_*.log`
+
+**Durumlar:** `ADD` (dry-run'da eklenecek), `ALREADY_ASSIGNED` (grup bu access level ile zaten var, dokunulmadı),
+`UNIVERSE_NOT_FOUND`, `UNIVERSE_AMBIGUOUS` (aynı yolda birden fazla universe — CUID ile yazın),
+`GROUP_NOT_FOUND`, `GROUP_AMBIGUOUS`, `ACCESS_LEVEL_NOT_FOUND`, `ACCESS_LEVEL_AMBIGUOUS`, `INVALID_LINE`,
+`READ_FAILED` (universe'ün güvenlik bilgisi okunamadı), `ADDED` (kaydedildi ve tekrar okununca görüldü),
+`FAILED` (kaydedilemedi), `VERIFY_FAILED` (kaydedildi ama tekrar okununca görülmedi).
+`NOT` kolonunda "grubun bu universe'te başka access level'ı var" uyarısı çıkabilir: eski access level silinmez, yenisi eklenir.
+
+## Önerilen akış
+1. Listeden 2-3 universe'lük bir **pilot** dosyası hazırlayın; dry-run çalıştırın, CSV'de `NOT_FOUND` satırlarına bakın.
+2. Pilotu `--apply` ile çalıştırın; CMC'de o universe'lerin **User Security** ekranından grubun ve access level'ın
+   geldiğini gözle kontrol edin.
+3. Tam listeyi önce dry-run, sonra `--apply` ile çalıştırın (tercihen mesai sonrası).
+4. Tekrar çalıştırmak güvenlidir: atanmış olanlar `ALREADY_ASSIGNED` olur.
+
+**Geri alma:** Uygulama sadece ekler. Gerekirse sonuç CSV'sindeki `ADDED` satırları, eklenen (universe, grup, access level)
+listesidir; bunlar CMC'den kaldırılabilir (istenirse ayrı bir `--remove` modu eklenebilir).
+
+## SDK notu
+Güvenlik çağrıları SAP'nin Enterprise Java SDK örnekleriyle (KBA 1677657, 1502907) aynı kalıpta:
+`obj.getSecurityInfo2().getExplicitPrincipals()` → `add(grupId)` → `getRoles().add(accessLevelId)` → `infoStore.commit(objs)`.
+Arayüzlerin paket adı `com.crystaldecisions.sdk.occa.infostore` varsayıldı; **gerçek SDK'da henüz doğrulanmadı**.
+IntelliJ import hatası verirse Alt+Enter ile doğru paketi seçin; imza farkı çıkarsa yalnız `SecurityOps.java` değişir.
+Access level'lar `CI_SYSTEMOBJECTS` → `SI_KIND='CustomRole'` ile aranır (hazır "View" vb. dahil).
