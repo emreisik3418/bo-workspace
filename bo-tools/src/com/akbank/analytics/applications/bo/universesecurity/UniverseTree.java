@@ -9,7 +9,8 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * CMS'teki universe klasörleri ve UNX universe'leri: yolları bellekte kurar, yol/CUID ile arama yapar.
+ * CMS'teki universe klasörleri ve universe'ler (UNX: SI_KIND='DSL.Universe', UNV: SI_KIND='Universe'):
+ * yolları bellekte kurar, yol / CUID / SI_ID ile arama yapar.
  * Kök klasör SI_ID = 95 ("Universes"). Köke ulaşmayan (başka ağaçtaki) nesneler yok sayılır.
  */
 public final class UniverseTree {
@@ -23,35 +24,46 @@ public final class UniverseTree {
         public final String name;
         public final String cuid;
         public final boolean universe;
+        public final boolean unv;
 
-        Node(int id, int parentId, String name, String cuid, boolean universe) {
+        Node(int id, int parentId, String name, String cuid, boolean universe, boolean unv) {
             this.id = id;
             this.parentId = parentId;
             this.name = name;
             this.cuid = cuid;
             this.universe = universe;
+            this.unv = unv;
         }
+
+        public String type() { return universe ? (unv ? "UNV" : "UNX") : "Folder"; }
     }
 
     private final Map<Integer, Node> nodes = new HashMap<>();
-    private Map<String, List<Node>> byPath;        // tam eşleşme
-    private Map<String, List<Node>> byPathUpper;   // büyük/küçük harf duyarsız
+    private Map<String, List<Node>> byPath;        // uzantısız yol, tam eşleşme
+    private Map<String, List<Node>> byPathUpper;   // uzantısız yol, büyük/küçük harf duyarsız
     private Map<String, Node> byCuid;
 
     public void addFolder(int id, int parentId, String name) {
-        nodes.put(id, new Node(id, parentId, name, null, false));
+        nodes.put(id, new Node(id, parentId, name, null, false, false));
     }
 
+    /** UNX universe. */
     public void addUniverse(int id, int parentId, String name, String cuid) {
-        nodes.put(id, new Node(id, parentId, name, cuid, true));
+        addUniverse(id, parentId, name, cuid, false);
     }
 
-    /** "/Universes/AKBANK/Satis.unx"; köke ulaşamazsa null. */
+    public void addUniverse(int id, int parentId, String name, String cuid, boolean unv) {
+        nodes.put(id, new Node(id, parentId, name, cuid, true, unv));
+    }
+
+    public Node get(int id) { return nodes.get(id); }
+
+    /** "/Universes/AKBANK/Satis.unx" (UNV ise .unv); köke ulaşamazsa null. */
     public String pathOf(int id) {
         Node n = nodes.get(id);
         if (n == null) return null;
         List<String> parts = new ArrayList<>();
-        parts.add(n.universe ? UniverseRef.fileName(n.name) : n.name);
+        parts.add(n.universe ? UniverseRef.fileName(n.name, n.unv) : n.name);
         int parent = n.parentId;
         int depth = 0;
         while (parent != ROOT_ID) {
@@ -74,8 +86,9 @@ public final class UniverseTree {
             if (!n.universe) continue;
             String p = pathOf(n.id);
             if (p == null) continue;
-            put(byPath, p, n);
-            put(byPathUpper, p.toUpperCase(Locale.ROOT), n);
+            String k = UniverseRef.stripExtension(p);
+            put(byPath, k, n);
+            put(byPathUpper, k.toUpperCase(Locale.ROOT), n);
             if (n.cuid != null) byCuid.put(n.cuid, n);
         }
     }
@@ -88,7 +101,8 @@ public final class UniverseTree {
 
     /**
      * Listedeki değere karşılık gelen universe'ler: önce tam yol, yoksa büyük/küçük harf duyarsız yol.
-     * Boş liste = bulunamadı; birden fazla = belirsiz (aynı yolda iki universe).
+     * Yolda uzantı yazılmışsa (.unx / .unv) sadece o türdekiler döner.
+     * Boş liste = bulunamadı; birden fazla = belirsiz (aynı yolda iki universe, örn. aynı adla UNV + UNX).
      */
     public List<Node> find(UniverseRef ref) {
         index();
@@ -105,20 +119,34 @@ public final class UniverseTree {
             if (n != null) r.add(n);
             return r;
         }
-        List<Node> exact = byPath.get(ref.getValue());
-        if (exact != null) return new ArrayList<>(exact);
-        List<Node> ci = byPathUpper.get(ref.getValue().toUpperCase(Locale.ROOT));
-        if (ci != null) {
-            Set<Integer> ids = new HashSet<>();
-            for (Node n : ci) if (ids.add(n.id)) r.add(n);
+        String ext = UniverseRef.extensionOf(ref.getValue());
+        String k = UniverseRef.stripExtension(ref.getValue());
+        List<Node> cand = filter(byPath.get(k), ext);
+        if (cand.isEmpty()) cand = filter(byPathUpper.get(k.toUpperCase(Locale.ROOT)), ext);
+        Set<Integer> ids = new HashSet<>();
+        for (Node n : cand) if (ids.add(n.id)) r.add(n);
+        return r;
+    }
+
+    private static List<Node> filter(List<Node> l, String ext) {
+        List<Node> r = new ArrayList<>();
+        if (l == null) return r;
+        for (Node n : l) {
+            if (ext == null || ("unv".equals(ext) == n.unv)) r.add(n);
         }
         return r;
     }
 
-    /** CMS'ten gelen tüm UNX universe'ler (köke bağlı olsun olmasın). */
+    /** CMS'ten gelen tüm universe'ler (köke bağlı olsun olmasın). */
     public int rawUniverseCount() {
         int c = 0;
         for (Node n : nodes.values()) if (n.universe) c++;
+        return c;
+    }
+
+    public int rawCount(boolean unv) {
+        int c = 0;
+        for (Node n : nodes.values()) if (n.universe && n.unv == unv) c++;
         return c;
     }
 

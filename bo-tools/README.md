@@ -13,7 +13,7 @@ Universe obje/tablo eşlemesiyle ilgili işler `universe-object-mapping` projesi
 | `sdk` | BoSession (garanti logoff) |
 | `common` | BoLogon: ortam seçimi (`--env`) ve yeniden denemeli logon (4 deneme, 2 dk) |
 | `keyword` | **ReportKeywordApp**: rapor Keywords alanına etiket ekler → `keyword.md` |
-| `universesecurity` | **UniverseSecurityApp**: listedeki UNX universe'lere grup + access level ekler (CMC User Security) → `universe-security.md` |
+| `universesecurity` | **UniverseSecurityApp**: listedeki universe'lere (UNX + UNV) grup + access level ekler (CMC User Security) → `universe-security.md` |
 
 `app`, `config`, `credential`, `model`, `sdk` dosyaları universe-object-mapping'deki ile **aynı**; oradan kopyalandı.
 Bir hata düzeltmesi yapılırsa iki projede de güncellenmeli.

@@ -7,11 +7,12 @@ import java.util.regex.Pattern;
  * Listedeki universe değeri: CMS yolu, CUID veya SI_ID.
  *
  * Yol biçimleri (hepsi aynı universe'ü gösterir):
- *   /Universes/AKBANK/Satis.unx   Universes/AKBANK/Satis.unx   AKBANK/Satis.unx
- *   AKBANK\Satis.unx              AKBANK/Satis
- * Normal biçim: "/Universes/AKBANK/Satis.unx" ("Universes" bir kez, sonda .unx).
+ *   /Universes/AKBANK/Satis.unx   Universes/AKBANK/Satis.unx   AKBANK/Satis.unx   AKBANK\Satis.unx
+ * Uzantı: .unx -> sadece UNX, .unv -> sadece UNV, uzantısız -> ikisinden hangisi varsa
+ * (aynı klasörde aynı adla hem UNV hem UNX varsa belirsiz sayılır; uzantı yazılmalı).
+ * Normal biçim: "/Universes/AKBANK/Satis.unx" ("Universes" bir kez, uzantı yazıldıysa korunur).
  * Sadece rakamdan oluşan değer (en fazla 10 hane) SI_ID kabul edilir.
- * İçinde / veya \ olmayan, .unx ile bitmeyen ve CUID biçimine uyan değer CUID kabul edilir;
+ * İçinde / veya \ olmayan, .unx / .unv ile bitmeyen ve CUID biçimine uyan değer CUID kabul edilir;
  * uymuyorsa kök klasördeki universe'ün adı sayılır.
  */
 public final class UniverseRef {
@@ -34,7 +35,7 @@ public final class UniverseRef {
     public static UniverseRef parse(String text) {
         String t = text == null ? "" : text.trim();
         boolean hasSlash = t.indexOf('/') >= 0 || t.indexOf('\\') >= 0;
-        boolean endsUnx = t.toLowerCase(Locale.ROOT).endsWith(".unx");
+        boolean endsUnx = extensionOf(t) != null;   // .unx veya .unv
         if (SI_ID.matcher(t).matches()) {
             return new UniverseRef(false, true, t);
         }
@@ -44,7 +45,7 @@ public final class UniverseRef {
         return new UniverseRef(false, false, normalizePath(t));
     }
 
-    /** "AKBANK\\Satis" -> "/Universes/AKBANK/Satis.unx" */
+    /** "AKBANK\\Satis.UNX" -> "/Universes/AKBANK/Satis.UNX"; uzantı yoksa eklenmez. */
     public static String normalizePath(String text) {
         String[] parts = text.replace('\\', '/').split("/");
         StringBuilder sb = new StringBuilder(ROOT);
@@ -56,16 +57,28 @@ public final class UniverseRef {
             first = false;
             sb.append('/').append(s);
         }
-        String r = sb.toString();
-        if (r.equals(ROOT)) return r;   // boş değer: hiçbir universe ile eşleşmez
-        if (!r.toLowerCase(Locale.ROOT).endsWith(".unx")) r += ".unx";
-        return r;
+        return sb.toString();   // sadece ROOT kalırsa hiçbir universe ile eşleşmez
     }
 
-    /** Ad .unx ile bitmiyorsa ekler (CMS'te SI_NAME genelde uzantısızdır). */
-    public static String fileName(String siName) {
+    /** "unx", "unv" veya null (uzantı yok). */
+    public static String extensionOf(String path) {
+        String l = path == null ? "" : path.trim().toLowerCase(Locale.ROOT);
+        if (l.endsWith(".unx")) return "unx";
+        if (l.endsWith(".unv")) return "unv";
+        return null;
+    }
+
+    /** Sondaki .unx / .unv atılmış yol (eşleştirme anahtarı). */
+    public static String stripExtension(String path) {
+        return extensionOf(path) == null ? path : path.trim().substring(0, path.trim().length() - 4);
+    }
+
+    /** CMS'teki ada türüne göre uzantı ekler (SI_NAME genelde uzantısızdır). */
+    public static String fileName(String siName, boolean unv) {
         String n = siName == null ? "" : siName.trim();
-        return n.toLowerCase(Locale.ROOT).endsWith(".unx") ? n : n + ".unx";
+        String ext = extensionOf(n);
+        if (ext != null) return n;
+        return n + (unv ? ".unv" : ".unx");
     }
 
     public boolean isCuid()  { return cuid; }

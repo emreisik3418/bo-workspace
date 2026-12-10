@@ -1,6 +1,6 @@
 # Universe yetki atama (UniverseSecurityApp)
 
-Excel listesindeki UNX universe'lere **CMC > Universes > (universe) > User Security** karşılığı yetki verir:
+Excel listesindeki universe'lere (**UNX ve UNV**) **CMC > Universes > (universe) > User Security** karşılığı yetki verir:
 her satırdaki **grubu** universe'e principal olarak ekler ve **hazır access level**'ı atar.
 Sadece ekler: mevcut principal'lar, access level'lar, advanced rights ve inheritance olduğu gibi kalır.
 
@@ -27,8 +27,12 @@ Excel'de 3 kolon: **UNIVERSE | GRUP | ACCESS_LEVEL**. Başlık satırı olabilir
 
 - Kaydetme: Excel → Farklı Kaydet → **CSV (noktalı virgülle ayrılmış)** veya **CSV UTF-8**. Ya da hücreleri kopyalayıp
   Not Defteri'ne yapıştırıp `.txt` kaydedin (TAB ayraçlı olur). Türkçe karakterler her üç durumda da doğru okunur.
-- **UNIVERSE**: CMS yolu (`/Universes/...`, `Universes/` ve `.unx` yazmak isteğe bağlı, `\` de olur), universe **CUID**'i
+- **UNIVERSE**: CMS yolu (`/Universes/...`, `Universes/` yazmak isteğe bağlı, `\` de olur), universe **CUID**'i
   veya **SI_ID**'si (sadece rakam). Yol önce birebir, bulunamazsa büyük/küçük harf duyarsız aranır.
+  - UNX (`SI_KIND='DSL.Universe'`) ve UNV (`SI_KIND='Universe'`) ikisi de aranır.
+  - Yolun sonunda `.unx` varsa sadece UNX, `.unv` varsa sadece UNV; uzantı yoksa hangisi varsa.
+  - Dönüştürme sonrası aynı klasörde **aynı adla hem UNV hem UNX** varsa uzantısız yol `UNIVERSE_AMBIGUOUS` olur:
+    `.unx` yazın ya da CUID kullanın.
 - **GRUP**: CMC'deki grup adı, grubun **CUID**'i veya **SI_ID**'si.
 - **ACCESS_LEVEL**: CMC > Access Levels'taki ad, **CUID** veya **SI_ID**. Boşsa `--access-level` ile verilen kullanılır
   (`--access-level` de ad / CUID / SI_ID olabilir).
@@ -58,7 +62,7 @@ Excel'de 3 kolon: **UNIVERSE | GRUP | ACCESS_LEVEL**. Başlık satırı olabilir
 
 **Durumlar:** `ADD` (dry-run'da eklenecek), `ALREADY_ASSIGNED` (grup bu access level ile zaten var, dokunulmadı),
 `UNIVERSE_NOT_FOUND`, `UNIVERSE_AMBIGUOUS` (aynı yolda birden fazla universe — CUID ile yazın),
-`GROUP_NOT_FOUND`, `GROUP_AMBIGUOUS`, `ACCESS_LEVEL_NOT_FOUND`, `ACCESS_LEVEL_AMBIGUOUS`, `INVALID_LINE`,
+`DUPLICATE` (başka satırla aynı universe + grup + access level), `GROUP_NOT_FOUND`, `GROUP_AMBIGUOUS`, `ACCESS_LEVEL_NOT_FOUND`, `ACCESS_LEVEL_AMBIGUOUS`, `INVALID_LINE`,
 `READ_FAILED` (universe'ün güvenlik bilgisi okunamadı), `ADDED` (kaydedildi ve tekrar okununca görüldü),
 `FAILED` (kaydedilemedi), `VERIFY_FAILED` (kaydedildi ama tekrar okununca görülmedi).
 `NOT` kolonunda "grubun bu universe'te başka access level'ı var" uyarısı çıkabilir: eski access level silinmez, yenisi eklenir.

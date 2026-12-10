@@ -29,7 +29,7 @@ import java.util.Map;
 import java.util.TreeMap;
 
 /**
- * Listedeki UNX universe'lere CMC > User Security karşılığı yetki verir:
+ * Listedeki universe'lere (UNX ve UNV) CMC > User Security karşılığı yetki verir:
  * her satırdaki grubu universe'e principal olarak ekler ve hazır access level'ı atar.
  *
  * Kullanım:
@@ -69,6 +69,7 @@ public final class UniverseSecurityApp {
     static final String S_LEVEL_NOT_FOUND = "ACCESS_LEVEL_NOT_FOUND";
     static final String S_LEVEL_AMBIGUOUS = "ACCESS_LEVEL_AMBIGUOUS";
     static final String S_INVALID = "INVALID_LINE";
+    static final String S_DUPLICATE = "DUPLICATE";                    // başka satırla aynı universe + grup + access level
     static final String S_READ_FAILED = "READ_FAILED";                // universe güvenlik bilgisi okunamadı
     static final String S_ADDED = "ADDED";                            // apply: kaydedildi ve doğrulandı
     static final String S_FAILED = "FAILED";                          // apply: kaydedilemedi
@@ -150,16 +151,17 @@ public final class UniverseSecurityApp {
             NameIndex levels = loadNames(store, "SELECT TOP 20000 SI_ID, SI_NAME, SI_CUID FROM CI_SYSTEMOBJECTS WHERE SI_KIND='CustomRole'");
             UniverseTree tree = loadTree(store);
             log.info("CMS: " + groups.size() + " grup, " + levels.size() + " access level, "
-                    + tree.folderCount() + " klasör, " + tree.rawUniverseCount() + " UNX universe ("
+                    + tree.folderCount() + " klasör, " + tree.rawCount(false) + " UNX + " + tree.rawCount(true) + " UNV universe ("
                     + tree.universeCount() + " tanesi Universes köküne bağlı).");
             if (tree.rawUniverseCount() == 0) {
-                log.warn("CMS'te hiç UNX universe görülmedi: bağlanan kullanıcının universe'leri görme yetkisi olmayabilir "
-                        + "ya da bu ortamda UNX yok. CUID / SI_ID satırları yine de tek tek aranacak.");
+                log.warn("CMS'te hiç universe görülmedi: bağlanan kullanıcının universe'leri görme yetkisi olmayabilir. "
+                        + "CUID / SI_ID satırları yine de tek tek aranacak.");
             }
 
             // ---- 3) Satırları çöz
             List<Row> rows = new ArrayList<>();
             Map<Integer, List<Row>> byUniverse = new LinkedHashMap<>();
+            Map<String, Integer> resolved = new HashMap<>();   // universe|grup|level -> ilk satır
             for (AssignmentList.Entry e : list.getEntries()) {
                 Row r = new Row(e);
                 rows.add(r);
@@ -168,7 +170,7 @@ public final class UniverseSecurityApp {
                 if (u.isEmpty() && (ref.isCuid() || ref.isSiId())) {
                     // Ağaçta yoksa CUID / SI_ID ile doğrudan ara; universe değilse ne olduğunu rapora yaz
                     Direct d = lookupDirect(store, ref);
-                    if (d != null && "DSL.Universe".equals(d.kind)) {
+                    if (d != null && ("DSL.Universe".equals(d.kind) || "Universe".equals(d.kind))) {
                         r.universeId = d.id;
                         r.universeCuid = d.cuid;
                         String p = tree.pathOf(d.id);
@@ -183,7 +185,11 @@ public final class UniverseSecurityApp {
                         continue;
                     }
                 } else if (u.isEmpty()) { r.status = S_UNIVERSE_NOT_FOUND; continue; }
-                if (u.size() > 1) { r.status = S_UNIVERSE_AMBIGUOUS; r.note = u.size() + " universe: " + ids(u); continue; }
+                if (u.size() > 1) {
+                    r.status = S_UNIVERSE_AMBIGUOUS;
+                    r.note = u.size() + " universe: " + ids(u) + " (yola .unx / .unv ekleyin ya da CUID kullanın)";
+                    continue;
+                }
                 if (!u.isEmpty()) {
                     r.universeId = u.get(0).id;
                     r.universeCuid = u.get(0).cuid;
@@ -201,6 +207,10 @@ public final class UniverseSecurityApp {
                 if (l.size() > 1) { r.status = S_LEVEL_AMBIGUOUS; r.note = "SI_ID: " + l; continue; }
                 r.levelId = l.get(0);
                 r.levelName = levels.name(r.levelId);
+
+                Integer first = resolved.get(r.universeId + "|" + r.groupId + "|" + r.levelId);
+                if (first != null) { r.status = S_DUPLICATE; r.note = "satır " + first + " ile aynı atama"; continue; }
+                resolved.put(r.universeId + "|" + r.groupId + "|" + r.levelId, e.line);
 
                 List<Row> lr = byUniverse.get(r.universeId);
                 if (lr == null) byUniverse.put(r.universeId, lr = new ArrayList<>());
@@ -306,7 +316,7 @@ public final class UniverseSecurityApp {
             int bad = count(rows, S_FAILED) + count(rows, S_VERIFY_FAILED);
             int toAdd = count(rows, S_ADDED) + bad;
             if (toAdd > 0 && count(rows, S_ADDED) == 0) return 2;
-            int skipped = rows.size() - count(rows, S_ADDED) - count(rows, S_ALREADY);
+            int skipped = rows.size() - count(rows, S_ADDED) - count(rows, S_ALREADY) - count(rows, S_DUPLICATE);
             return bad > 0 || skipped > 0 ? 1 : 0;
         }
     }
@@ -325,9 +335,14 @@ public final class UniverseSecurityApp {
             IInfoObject o = (IInfoObject) x;
             tree.addFolder(o.getID(), o.getParentID(), o.getTitle());
         }
+        // UNX: SI_KIND='DSL.Universe', UNV: SI_KIND='Universe' (ayrı sorgular: log'daki sayılar türe göre)
         for (Object x : store.query("SELECT TOP 200000 SI_ID, SI_NAME, SI_PARENTID, SI_KIND, SI_CUID FROM CI_APPOBJECTS WHERE SI_KIND='DSL.Universe'")) {
             IInfoObject o = (IInfoObject) x;
-            tree.addUniverse(o.getID(), o.getParentID(), o.getTitle(), o.getCUID());
+            tree.addUniverse(o.getID(), o.getParentID(), o.getTitle(), o.getCUID(), false);
+        }
+        for (Object x : store.query("SELECT TOP 200000 SI_ID, SI_NAME, SI_PARENTID, SI_KIND, SI_CUID FROM CI_APPOBJECTS WHERE SI_KIND='Universe'")) {
+            IInfoObject o = (IInfoObject) x;
+            tree.addUniverse(o.getID(), o.getParentID(), o.getTitle(), o.getCUID(), true);
         }
         return tree;
     }
@@ -508,7 +523,7 @@ public final class UniverseSecurityApp {
 
     private static String ids(List<UniverseTree.Node> nodes) {
         List<String> s = new ArrayList<>();
-        for (UniverseTree.Node n : nodes) s.add(n.id + "/" + n.cuid);
+        for (UniverseTree.Node n : nodes) s.add(n.type() + " " + n.id + "/" + n.cuid);
         return String.join(", ", s);
     }
 
