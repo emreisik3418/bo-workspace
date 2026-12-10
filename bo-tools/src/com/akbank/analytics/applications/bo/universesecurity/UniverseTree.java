@@ -115,6 +115,17 @@ public final class UniverseTree {
         return r;
     }
 
+    /** CMS'ten gelen tüm UNX universe'ler (köke bağlı olsun olmasın). */
+    public int rawUniverseCount() {
+        int c = 0;
+        for (Node n : nodes.values()) if (n.universe) c++;
+        return c;
+    }
+
+    public int folderCount() {
+        return nodes.size() - rawUniverseCount();
+    }
+
     public int universeCount() {
         index();
         int c = 0;

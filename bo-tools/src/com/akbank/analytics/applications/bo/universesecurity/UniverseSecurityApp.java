@@ -149,7 +149,13 @@ public final class UniverseSecurityApp {
             NameIndex groups = loadNames(store, "SELECT TOP 200000 SI_ID, SI_NAME, SI_CUID FROM CI_SYSTEMOBJECTS WHERE SI_KIND='UserGroup'");
             NameIndex levels = loadNames(store, "SELECT TOP 20000 SI_ID, SI_NAME, SI_CUID FROM CI_SYSTEMOBJECTS WHERE SI_KIND='CustomRole'");
             UniverseTree tree = loadTree(store);
-            log.info("CMS: " + groups.size() + " grup, " + levels.size() + " access level, " + tree.universeCount() + " UNX universe.");
+            log.info("CMS: " + groups.size() + " grup, " + levels.size() + " access level, "
+                    + tree.folderCount() + " klasör, " + tree.rawUniverseCount() + " UNX universe ("
+                    + tree.universeCount() + " tanesi Universes köküne bağlı).");
+            if (tree.rawUniverseCount() == 0) {
+                log.warn("CMS'te hiç UNX universe görülmedi: bağlanan kullanıcının universe'leri görme yetkisi olmayabilir "
+                        + "ya da bu ortamda UNX yok. CUID / SI_ID satırları yine de tek tek aranacak.");
+            }
 
             // ---- 3) Satırları çöz
             List<Row> rows = new ArrayList<>();
@@ -157,12 +163,32 @@ public final class UniverseSecurityApp {
             for (AssignmentList.Entry e : list.getEntries()) {
                 Row r = new Row(e);
                 rows.add(r);
-                List<UniverseTree.Node> u = tree.find(UniverseRef.parse(e.universe));
-                if (u.isEmpty()) { r.status = S_UNIVERSE_NOT_FOUND; continue; }
+                UniverseRef ref = UniverseRef.parse(e.universe);
+                List<UniverseTree.Node> u = tree.find(ref);
+                if (u.isEmpty() && (ref.isCuid() || ref.isSiId())) {
+                    // Ağaçta yoksa CUID / SI_ID ile doğrudan ara; universe değilse ne olduğunu rapora yaz
+                    Direct d = lookupDirect(store, ref);
+                    if (d != null && "DSL.Universe".equals(d.kind)) {
+                        r.universeId = d.id;
+                        r.universeCuid = d.cuid;
+                        String p = tree.pathOf(d.id);
+                        r.universePath = p != null ? p : d.name + " (yol kurulamadı, SI_PARENTID=" + d.parentId + ")";
+                    } else {
+                        r.status = S_UNIVERSE_NOT_FOUND;
+                        r.note = d == null ? "CMS'te bu " + (ref.isCuid() ? "CUID" : "SI_ID") + " ile hiçbir nesne yok "
+                                + "(başka ortama ait olabilir ya da kullanıcının görme yetkisi yok)"
+                                : "bu " + (ref.isCuid() ? "CUID" : "SI_ID") + " bir universe değil: " + d.table + " / "
+                                + d.kind + " / " + d.name + " (SI_ID " + d.id + ")";
+                        log.warn("[satır " + e.line + "] " + e.universe + " -> " + r.note);
+                        continue;
+                    }
+                } else if (u.isEmpty()) { r.status = S_UNIVERSE_NOT_FOUND; continue; }
                 if (u.size() > 1) { r.status = S_UNIVERSE_AMBIGUOUS; r.note = u.size() + " universe: " + ids(u); continue; }
-                r.universeId = u.get(0).id;
-                r.universeCuid = u.get(0).cuid;
-                r.universePath = tree.pathOf(r.universeId);
+                if (!u.isEmpty()) {
+                    r.universeId = u.get(0).id;
+                    r.universeCuid = u.get(0).cuid;
+                    r.universePath = tree.pathOf(r.universeId);
+                }
 
                 List<Integer> g = groups.find(e.group);
                 if (g.isEmpty()) { r.status = S_GROUP_NOT_FOUND; continue; }
@@ -294,14 +320,46 @@ public final class UniverseSecurityApp {
 
     private static UniverseTree loadTree(IInfoStore store) throws SDKException {
         UniverseTree tree = new UniverseTree();
-        IInfoObjects objs = store.query("SELECT TOP 500000 SI_ID, SI_NAME, SI_PARENTID, SI_KIND, SI_CUID FROM CI_APPOBJECTS "
-                + "WHERE SI_KIND IN ('Folder','DSL.Universe')");
-        for (Object x : objs) {
+        // Klasörler ve universe'ler ayrı sorgularla (biri sorun çıkarırsa log'daki sayılardan anlaşılsın)
+        for (Object x : store.query("SELECT TOP 200000 SI_ID, SI_NAME, SI_PARENTID, SI_KIND FROM CI_APPOBJECTS WHERE SI_KIND='Folder'")) {
             IInfoObject o = (IInfoObject) x;
-            if ("DSL.Universe".equals(o.getKind())) tree.addUniverse(o.getID(), o.getParentID(), o.getTitle(), o.getCUID());
-            else tree.addFolder(o.getID(), o.getParentID(), o.getTitle());
+            tree.addFolder(o.getID(), o.getParentID(), o.getTitle());
+        }
+        for (Object x : store.query("SELECT TOP 200000 SI_ID, SI_NAME, SI_PARENTID, SI_KIND, SI_CUID FROM CI_APPOBJECTS WHERE SI_KIND='DSL.Universe'")) {
+            IInfoObject o = (IInfoObject) x;
+            tree.addUniverse(o.getID(), o.getParentID(), o.getTitle(), o.getCUID());
         }
         return tree;
+    }
+
+    /** CUID / SI_ID ile CMS'in üç tablosunda doğrudan arama (teşhis + ağaçta görünmeyen universe'ler için). */
+    static final class Direct {
+        String table, kind, name, cuid;
+        int id, parentId;
+    }
+
+    private static Direct lookupDirect(IInfoStore store, UniverseRef ref) {
+        // Değer UniverseRef'te doğrulandı: CUID harf/rakam/_.- , SI_ID sadece rakam -> sorguya güvenle konur
+        String where = ref.isCuid() ? "SI_CUID='" + ref.getValue() + "'" : "SI_ID=" + Long.parseLong(ref.getValue());
+        for (String table : new String[] {"CI_APPOBJECTS", "CI_INFOOBJECTS", "CI_SYSTEMOBJECTS"}) {
+            try {
+                IInfoObjects objs = store.query("SELECT TOP 5 SI_ID, SI_NAME, SI_KIND, SI_PARENTID, SI_CUID FROM " + table + " WHERE " + where);
+                if (objs.size() > 0) {
+                    IInfoObject o = (IInfoObject) objs.get(0);
+                    Direct d = new Direct();
+                    d.table = table;
+                    d.kind = o.getKind();
+                    d.name = o.getTitle();
+                    d.cuid = o.getCUID();
+                    d.id = o.getID();
+                    d.parentId = o.getParentID();
+                    return d;
+                }
+            } catch (Exception ignored) {
+                // bir tabloda sorgu hatası diğerlerini engellemesin
+            }
+        }
+        return null;
     }
 
     private static NameIndex loadNames(IInfoStore store, String query) throws SDKException {
