@@ -1,7 +1,7 @@
 @echo off
 rem Universe ve universe klasorlerinin User Security bilgisini CSVye doker (SADECE OKUR).
 rem Kullanim:
-rem   run_universe_security_export.bat [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders]
+rem   run_universe_security_export.bat [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders] [--explicit-only]
 rem Cikti: work\reports\universe_security_export_<zaman>.csv
 rem Cikis kodu: 0 basarili, 1 bazi nesneler okunamadi, 2 hata.
 setlocal

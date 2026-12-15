@@ -17,7 +17,8 @@ Yeni bir oturuma başlarken önce bunu oku. Kullanıcıyla Türkçe konuş.
     karşılığı grup + access level ekler (sadece ekler); dry-run / `--apply`, mevcut yetkilerin CSV yedeği + doğrulama.
     SDK: `getSecurityInfo2().getExplicitPrincipals().add(id).getRoles().add(roleId)` + `infoStore.commit` (henüz doğrulanmadı).
     Aynı pakette `UniverseSecurityExportApp`: universe (UNX + UNV) ve universe klasörlerinin açık principal + access level
-    dökümü (CSV, sadece okur; `--folder`, `--no-folders`). Miras = yolundaki klasörlerin satırları.
+    dökümü (CSV, sadece okur; `--folder`, `--no-folders`, `--explicit-only`). Miras (YETKI=MIRAS) = yolundaki üst
+    klasörlerin açık yetkileri, hesaplanarak her nesnenin altına yazılır (miras kapatma / advanced rights kapsamı ayırt edilmez).
 
 ## Çalışma şekli (kullanıcı ortamı)
 - Kullanıcı bir banka iş bilgisayarında çalışıyor. GitHub'dan **indiremiyor**; dosyaları repodan elle kopyala-yapıştır yapıyor.

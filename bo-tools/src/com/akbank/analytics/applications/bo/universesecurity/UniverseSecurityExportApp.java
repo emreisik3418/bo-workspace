@@ -33,15 +33,18 @@ import java.util.Set;
  * CSV'ye döker. SADECE OKUR: CMS'te hiçbir şey değişmez.
  *
  * Kullanım:
- *   UniverseSecurityExportApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders]
+ *   UniverseSecurityExportApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders] [--explicit-only]
  *
  *   --env        : credentials.json'da birden fazla ortam varsa hangisi
  *   --folder     : sadece bu klasör ve altındakiler (verilmezse tüm Universes ağacı)
- *   --no-folders : klasör satırlarını yazma, sadece universe'ler
+ *   --no-folders    : klasör satırlarını yazma, sadece universe'ler
+ *   --explicit-only : miras (inherited) satırlarını yazma, sadece nesnenin kendi açık yetkileri
  *
  * Her satır: bir nesnedeki bir açık (explicit) principal + access level.
- * Klasörler de yazılır, çünkü universe'lerdeki miras (inherited) yetkiler üst klasörlerden gelir:
- * bir universe'ün tam yetkisi = kendi satırları + yolundaki klasörlerin satırları.
+ * Miras (inherited): CMC'nin User Security ekranı gibi, her nesnenin altına yolundaki üst klasörlerin
+ * (en üstte /Universes) açık yetkileri de "MIRAS" olarak, kaynak klasörüyle yazılır. Bu hesaplamadır:
+ * üst klasördeki yetkinin alt nesnelere geçtiği varsayılır (BO varsayılanı). Bir nesnede ya da principal'da
+ * mirasın kapatıldığı / "sadece bu nesne" olarak verilmiş advanced rights durumları ayırt edilmez.
  * Advanced rights tek tek yazılmaz; access level'ı olmayan principal "sadece advanced rights" notuyla görünür.
  *
  * Çıkış kodu: 0 = başarılı, 1 = bazı nesneler okunamadı, 2 = hata.
@@ -52,7 +55,7 @@ public final class UniverseSecurityExportApp {
     private static final String ROOT_PATH = UniverseRef.ROOT;
 
     private static final String USAGE =
-            "Kullanım: UniverseSecurityExportApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders]";
+            "Kullanım: UniverseSecurityExportApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders] [--explicit-only]";
 
     public static void main(String[] args) {
         int exitCode;
@@ -83,10 +86,12 @@ public final class UniverseSecurityExportApp {
         String envArg = null;
         String folderArg = null;
         boolean folders = true;
+        boolean inherited = true;
         for (int i = 0; i < args.length; i++) {
             if ("--env".equalsIgnoreCase(args[i]) && i + 1 < args.length) envArg = args[++i];
             else if ("--folder".equalsIgnoreCase(args[i]) && i + 1 < args.length) folderArg = args[++i];
             else if ("--no-folders".equalsIgnoreCase(args[i])) folders = false;
+            else if ("--explicit-only".equalsIgnoreCase(args[i])) inherited = false;
             else positional.add(args[i]);
         }
         if (positional.size() != 1) {
@@ -101,7 +106,8 @@ public final class UniverseSecurityExportApp {
 
         log.info("Başladı (sadece okuma, CMS'te hiçbir şey değişmez).");
         log.info("Kapsam: " + (folderPrefix == null ? "tüm Universes ağacı" : folderPrefix + " ve altı")
-                + (folders ? ", klasörler dahil" : ", sadece universe'ler"));
+                + (folders ? ", klasörler dahil" : ", sadece universe'ler")
+                + (inherited ? ", miras (inherited) yetkiler dahil" : ", sadece açık yetkiler"));
         log.info("Log: " + log.getPath());
 
         AppConfig config = AppConfig.load(Paths.get(positional.get(0)));
@@ -136,17 +142,24 @@ public final class UniverseSecurityExportApp {
                 log.error("Kapsamda nesne yok. --folder yolunu kontrol edin ya da kullanıcının universe görme yetkisi olmayabilir.");
                 return 2;
             }
-            log.info("Okunacak nesne: " + targets.size());
+            // Okunacaklar: hedefler + (miras için) yollarındaki üst klasörler, kapsam dışında olsalar da
+            Map<Integer, String> readPaths = new java.util.LinkedHashMap<>();
+            for (Target t : targets) {
+                readPaths.put(t.id, t.path);
+                if (inherited) for (Integer a : ancestors(tree, t.id)) readPaths.put(a, pathOf(tree, a));
+            }
+            log.info("Dökülecek nesne: " + targets.size() + ", okunacak nesne (üst klasörler dahil): " + readPaths.size());
 
             // ---- 3) Güvenlik bilgisini oku (BATCH_SIZE'lık gruplar)
             Map<Integer, Map<Integer, List<Integer>>> security = new HashMap<>();
             Map<Integer, String> errors = new HashMap<>();
-            for (int from = 0; from < targets.size(); from += BATCH_SIZE) {
-                List<Target> part = targets.subList(from, Math.min(from + BATCH_SIZE, targets.size()));
+            List<Integer> readIds = new ArrayList<>(readPaths.keySet());
+            for (int from = 0; from < readIds.size(); from += BATCH_SIZE) {
+                List<Integer> part = readIds.subList(from, Math.min(from + BATCH_SIZE, readIds.size()));
                 StringBuilder in = new StringBuilder();
-                for (Target t : part) {
+                for (Integer id : part) {
                     if (in.length() > 0) in.append(',');
-                    in.append(t.id);
+                    in.append(id);
                 }
                 Map<Integer, IInfoObject> objs = new HashMap<>();
                 try {
@@ -157,17 +170,20 @@ public final class UniverseSecurityExportApp {
                 } catch (Exception ex) {
                     log.error("Toplu okuma hatası (" + part.size() + " nesne), bu grup atlandı", ex);
                 }
-                for (Target t : part) {
-                    IInfoObject o = objs.get(t.id);
-                    if (o == null) { errors.put(t.id, "CMS'ten okunamadı"); continue; }
+                for (Integer id : part) {
+                    IInfoObject o = objs.get(id);
+                    if (o == null) { errors.put(id, "CMS'ten okunamadı"); continue; }
                     try {
-                        security.put(t.id, SecurityOps.explicitAccessLevels(o));
+                        security.put(id, SecurityOps.explicitAccessLevels(o));
                     } catch (Exception ex) {
-                        errors.put(t.id, RunLog.describe(ex));
-                        log.error("[" + t.path + "] güvenlik bilgisi okunamadı", ex);
+                        errors.put(id, RunLog.describe(ex));
+                        log.error("[" + readPaths.get(id) + "] güvenlik bilgisi okunamadı", ex);
                     }
                 }
-                log.info("Okunan: " + Math.min(from + BATCH_SIZE, targets.size()) + "/" + targets.size());
+                log.info("Okunan: " + Math.min(from + BATCH_SIZE, readIds.size()) + "/" + readIds.size());
+            }
+            if (inherited && errors.containsKey(UniverseTree.ROOT_ID)) {
+                log.warn("Kök klasör (/Universes) okunamadı: kökten gelen miras yetkiler raporda yok.");
             }
 
             // ---- 4) Grup olmayan principal'ların (kullanıcılar vb.) adları
@@ -178,7 +194,7 @@ public final class UniverseSecurityExportApp {
             Map<Integer, String[]> others = principalInfo(store, new ArrayList<>(unknown));
 
             // ---- 5) CSV
-            int lines = write(csv, targets, security, errors, groups, levels, others);
+            int lines = write(csv, buildLines(targets, tree, inherited, security, errors, groups, levels, others));
             log.info("Yazılan satır: " + lines + ", okunamayan nesne: " + errors.size());
             log.info("Rapor: " + csv);
             // Kök klasör (95) bazı ortamlarda CI_APPOBJECTS'te dönmeyebilir: tek başına hata sayılmaz
@@ -232,55 +248,102 @@ public final class UniverseSecurityExportApp {
         return r;
     }
 
-    /** Excel'de doğrudan açılsın diye UTF-8 BOM + ';' ayraç. */
-    private static int write(Path file, List<Target> targets, Map<Integer, Map<Integer, List<Integer>>> security,
-                             Map<Integer, String> errors, UniverseSecurityApp.NameIndex groups,
-                             UniverseSecurityApp.NameIndex levels, Map<Integer, String[]> others) throws IOException {
-        Files.createDirectories(file.getParent());
-        int n = 0;
-        try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
-            w.write('﻿');
-            w.write("TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;PRINCIPAL_CUID;"
-                    + "ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;ACCESS_LEVEL_CUID;NOT\r\n");
-            for (Target t : targets) {
-                String head = t.type + ";" + cell(t.path) + ";" + cell(t.name) + ";" + t.id + ";" + cell(t.cuid) + ";";
-                if (errors.containsKey(t.id)) {
-                    w.write(head + EMPTY_PRINCIPAL + cell("OKUNAMADI: " + errors.get(t.id)) + "\r\n");
-                    n++;
-                    continue;
-                }
-                Map<Integer, List<Integer>> m = security.get(t.id);
-                if (m == null || m.isEmpty()) {
-                    w.write(head + EMPTY_PRINCIPAL + "açık yetki yok (sadece miras)\r\n");
-                    n++;
-                    continue;
-                }
-                for (Map.Entry<Integer, List<Integer>> p : m.entrySet()) {
-                    String gname = groups.name(p.getKey());
-                    String ptype, pname, pcuid;
-                    if (gname != null) {
-                        ptype = "UserGroup";
-                        pname = gname;
-                        pcuid = groups.cuid(p.getKey());
-                    } else {
-                        String[] o = others.get(p.getKey());   // {ad, tür, cuid}
-                        ptype = o == null ? "?" : o[1];
-                        pname = o == null ? "(bulunamadı)" : o[0];
-                        pcuid = o == null ? null : o[2];
+    static final String HEADER = "TUR;YOL;AD;SI_ID;CUID;YETKI;KAYNAK_YOL;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;PRINCIPAL_CUID;"
+            + "ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;ACCESS_LEVEL_CUID;NOT";
+
+    /** Üst klasörler: en yakın üstten köke (95 dahil) doğru. Ağaçta zincir kopuksa orada durur. */
+    static List<Integer> ancestors(UniverseTree tree, int id) {
+        List<Integer> r = new ArrayList<>();
+        if (id == UniverseTree.ROOT_ID) return r;
+        UniverseTree.Node n = tree.get(id);
+        int depth = 0;
+        while (n != null && depth++ < 64) {
+            int parent = n.parentId;
+            r.add(parent);
+            if (parent == UniverseTree.ROOT_ID) break;
+            n = tree.get(parent);
+        }
+        return r;
+    }
+
+    static String pathOf(UniverseTree tree, int id) {
+        if (id == UniverseTree.ROOT_ID) return ROOT_PATH;
+        String p = tree.pathOf(id);
+        return p != null ? p : "SI_ID " + id;
+    }
+
+    /**
+     * CSV satırları (başlık hariç). Her hedef için: kendi açık yetkileri (YETKI=ACIK), ardından
+     * miras açıksa yolundaki üst klasörlerinkiler en yakından köke doğru (YETKI=MIRAS, KAYNAK_YOL=klasör).
+     */
+    static List<String> buildLines(List<Target> targets, UniverseTree tree, boolean inherited,
+                                   Map<Integer, Map<Integer, List<Integer>>> security, Map<Integer, String> errors,
+                                   UniverseSecurityApp.NameIndex groups, UniverseSecurityApp.NameIndex levels,
+                                   Map<Integer, String[]> others) {
+        List<String> out = new ArrayList<>();
+        for (Target t : targets) {
+            String head = t.type + ";" + cell(t.path) + ";" + cell(t.name) + ";" + t.id + ";" + cell(t.cuid) + ";";
+            int before = out.size();
+
+            if (errors.containsKey(t.id)) {
+                out.add(head + "ACIK;" + cell(t.path) + ";" + EMPTY_PRINCIPAL + cell("OKUNAMADI: " + errors.get(t.id)));
+            } else {
+                principalLines(out, head + "ACIK;" + cell(t.path) + ";", security.get(t.id), groups, levels, others);
+            }
+            if (inherited) {
+                for (Integer a : ancestors(tree, t.id)) {
+                    String src = pathOf(tree, a);
+                    if (errors.containsKey(a)) {
+                        if (a != UniverseTree.ROOT_ID) {   // kök okunamazsa log'da bir kez uyarılıyor
+                            out.add(head + "MIRAS;" + cell(src) + ";" + EMPTY_PRINCIPAL + cell("OKUNAMADI: " + errors.get(a)));
+                        }
+                        continue;
                     }
-                    String phead = head + cell(ptype) + ";" + p.getKey() + ";" + cell(pname) + ";" + cell(pcuid) + ";";
-                    if (p.getValue().isEmpty()) {
-                        w.write(phead + ";;;sadece advanced rights\r\n");
-                        n++;
-                    }
-                    for (Integer role : p.getValue()) {
-                        w.write(phead + role + ";" + cell(levels.name(role)) + ";" + cell(levels.cuid(role)) + ";\r\n");
-                        n++;
-                    }
+                    principalLines(out, head + "MIRAS;" + cell(src) + ";", security.get(a), groups, levels, others);
                 }
             }
+            if (out.size() == before) {
+                out.add(head + (inherited ? "-;;" : "ACIK;" + cell(t.path) + ";") + EMPTY_PRINCIPAL
+                        + (inherited ? "yetki yok (ne açık ne miras)" : "açık yetki yok"));
+            }
         }
-        return n;
+        return out;
+    }
+
+    private static void principalLines(List<String> out, String prefix, Map<Integer, List<Integer>> m,
+                                       UniverseSecurityApp.NameIndex groups, UniverseSecurityApp.NameIndex levels,
+                                       Map<Integer, String[]> others) {
+        if (m == null) return;
+        for (Map.Entry<Integer, List<Integer>> p : m.entrySet()) {
+            String gname = groups.name(p.getKey());
+            String ptype, pname, pcuid;
+            if (gname != null) {
+                ptype = "UserGroup";
+                pname = gname;
+                pcuid = groups.cuid(p.getKey());
+            } else {
+                String[] o = others.get(p.getKey());   // {ad, tür, cuid}
+                ptype = o == null ? "?" : o[1];
+                pname = o == null ? "(bulunamadı)" : o[0];
+                pcuid = o == null ? null : o[2];
+            }
+            String phead = prefix + cell(ptype) + ";" + p.getKey() + ";" + cell(pname) + ";" + cell(pcuid) + ";";
+            if (p.getValue().isEmpty()) out.add(phead + ";;;sadece advanced rights");
+            for (Integer role : p.getValue()) {
+                out.add(phead + role + ";" + cell(levels.name(role)) + ";" + cell(levels.cuid(role)) + ";");
+            }
+        }
+    }
+
+    /** Excel'de doğrudan açılsın diye UTF-8 BOM + ';' ayraç. */
+    private static int write(Path file, List<String> lines) throws IOException {
+        Files.createDirectories(file.getParent());
+        try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
+            w.write('\uFEFF');
+            w.write(HEADER + "\r\n");
+            for (String l : lines) w.write(l + "\r\n");
+        }
+        return lines.size();
     }
 
     /** PRINCIPAL_TUR ... ACCESS_LEVEL_CUID boş (7 kolon), ardından NOT. */

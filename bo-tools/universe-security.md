@@ -97,31 +97,35 @@ Toplu çalıştırma: `run_universe_security_export.bat`.
 
 ## Parametreler
 ```
-<credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders]
+<credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders] [--explicit-only]
 ```
 - `--env`: credentials.json'da birden fazla ortam varsa zorunlu.
 - `--folder`: sadece bu klasör ve altındakiler (`AKBANK`, `/Universes/AKBANK`, `AKBANK\Risk` hepsi olur).
 - `--no-folders`: klasör satırlarını yazmaz, sadece universe'ler.
+- `--explicit-only`: miras (inherited) satırlarını yazmaz, sadece nesnelerin kendi açık yetkileri.
 
 ## Çıktı
 `reports\universe_security_export_<zaman>.csv` (UTF-8 BOM, `;` ayraç; Excel'de çift tıklayınca açılır):
 
-`TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;PRINCIPAL_CUID;ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;ACCESS_LEVEL_CUID;NOT`
+`TUR;YOL;AD;SI_ID;CUID;YETKI;KAYNAK_YOL;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;PRINCIPAL_CUID;ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;ACCESS_LEVEL_CUID;NOT`
 
 - Atama listesine dönüştürme: `CUID` + `PRINCIPAL_CUID` + `ACCESS_LEVEL_CUID` (ya da `SI_ID` + `PRINCIPAL_ID` +
   `ACCESS_LEVEL_ID`) kolonları sırayla UNIVERSE / GRUP / ACCESS_LEVEL olur. SI_ID'ler ortama özeldir; CUID'ler nesne
   Promotion Management ile taşındıysa ortamlar arasında aynıdır. Sadece `TUR` UNX/UNV ve `PRINCIPAL_TUR` UserGroup
   satırları atanabilir.
 
-- Her satır: bir nesnedeki bir **açık (explicit)** principal + access level. Bir principal'ın iki access level'ı varsa iki satır.
+- Her satır: bir nesneye etki eden bir principal + access level. Bir principal'ın iki access level'ı varsa iki satır.
+- `YETKI`: `ACIK` (nesnenin kendisine verilmiş) veya `MIRAS` (üst klasörden geliyor); `KAYNAK_YOL`: yetkinin verildiği yer.
+  Her nesnede önce kendi yetkileri, sonra en yakın üst klasörden köke (`/Universes`) doğru miras olanlar gelir.
 - `TUR`: `UNX`, `UNV` veya `Folder`. Satırlar yola göre sıralı: klasör, hemen altında içindekiler.
 - `PRINCIPAL_TUR`: `UserGroup`, `User` vb.
-- `NOT`: `açık yetki yok (sadece miras)`, `sadece advanced rights` (access level yok, özel haklar var) veya `OKUNAMADI: ...`.
+- `NOT`: `yetki yok (ne açık ne miras)`, `sadece advanced rights` (access level yok, özel haklar var) veya `OKUNAMADI: ...`.
 
-**Miras (inherited) yetkiler:** CMC'nin User Security ekranı üst klasörlerden gelen yetkileri de gösterir. Döküm her nesnenin
-sadece kendi açık yetkilerini yazar; klasörler de dökülür, böylece bir universe'ün tam yetkisi =
-kendi satırları + yolundaki klasörlerin (en üstte `/Universes`) satırları. Excel'de `YOL` kolonunda filtreleyerek bakılabilir.
-Advanced rights'ın tek tek hangi hakları içerdiği yazılmaz.
+**Miras (inherited) yetkiler:** CMC'deki User Security ekranı gibi, her nesnenin altına yolundaki üst klasörlerin
+açık yetkileri `MIRAS` olarak yazılır (`--folder` ile kapsam daraltılsa da üst klasörler okunur). Bu bir hesaplamadır:
+üst klasördeki yetkinin alt nesnelere geçtiği varsayılır (BO varsayılanı). Bir nesnede / principal'da mirasın
+kapatıldığı ya da advanced rights'ın "sadece bu nesne" kapsamıyla verildiği durumlar ayırt edilmez; böyle yerlerde CMC
+daha az satır gösterebilir. Advanced rights'ın tek tek hangi hakları içerdiği yazılmaz.
 
 Bu döküm, `UniverseSecurityApp`'in kullandığı okuma kodunu (`SecurityOps.explicitAccessLevels`) gerçek SDK'da
 risksiz denemenin de yoludur: önce birkaç universe için döküm alıp CMC ile karşılaştırın.
