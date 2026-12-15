@@ -58,6 +58,9 @@ public final class UniverseTree {
 
     public Node get(int id) { return nodes.get(id); }
 
+    /** Tüm klasörler ve universe'ler (sırasız). */
+    public List<Node> all() { return new ArrayList<>(nodes.values()); }
+
     /** "/Universes/AKBANK/Satis.unx" (UNV ise .unv); köke ulaşamazsa null. */
     public String pathOf(int id) {
         Node n = nodes.get(id);

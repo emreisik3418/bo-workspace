@@ -16,6 +16,8 @@ Yeni bir oturuma başlarken önce bunu oku. Kullanıcıyla Türkçe konuş.
   - `universesecurity` `UniverseSecurityApp`: liste (UNIVERSE;GRUP;ACCESS_LEVEL) ile universe'lere (UNX `DSL.Universe` + UNV `Universe`) CMC User Security
     karşılığı grup + access level ekler (sadece ekler); dry-run / `--apply`, mevcut yetkilerin CSV yedeği + doğrulama.
     SDK: `getSecurityInfo2().getExplicitPrincipals().add(id).getRoles().add(roleId)` + `infoStore.commit` (henüz doğrulanmadı).
+    Aynı pakette `UniverseSecurityExportApp`: universe (UNX + UNV) ve universe klasörlerinin açık principal + access level
+    dökümü (CSV, sadece okur; `--folder`, `--no-folders`). Miras = yolundaki klasörlerin satırları.
 
 ## Çalışma şekli (kullanıcı ortamı)
 - Kullanıcı bir banka iş bilgisayarında çalışıyor. GitHub'dan **indiremiyor**; dosyaları repodan elle kopyala-yapıştır yapıyor.

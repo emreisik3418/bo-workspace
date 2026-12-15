@@ -83,3 +83,41 @@ Güvenlik çağrıları SAP'nin Enterprise Java SDK örnekleriyle (KBA 1677657, 
 Arayüzlerin paket adı `com.crystaldecisions.sdk.occa.infostore` varsayıldı; **gerçek SDK'da henüz doğrulanmadı**.
 IntelliJ import hatası verirse Alt+Enter ile doğru paketi seçin; imza farkı çıkarsa yalnız `SecurityOps.java` değişir.
 Access level'lar `CI_SYSTEMOBJECTS` → `SI_KIND='CustomRole'` ile aranır (hazır "View" vb. dahil).
+
+---
+
+# Universe yetki dökümü (UniverseSecurityExportApp)
+
+Ortamdaki universe'lerin (UNX + UNV) ve universe klasörlerinin **CMC > User Security** bilgisini Excel'de açılan
+CSV'ye döker. **Sadece okur**, CMS'te hiçbir şey değişmez (dry-run / `--apply` yok).
+
+**Main class:** `com.akbank.analytics.applications.bo.universesecurity.UniverseSecurityExportApp`
+(aynı paket; Run Configuration'ı Ctrl+D ile kopyalayıp main class ve argümanları değiştirin).
+Toplu çalıştırma: `run_universe_security_export.bat`.
+
+## Parametreler
+```
+<credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--no-folders]
+```
+- `--env`: credentials.json'da birden fazla ortam varsa zorunlu.
+- `--folder`: sadece bu klasör ve altındakiler (`AKBANK`, `/Universes/AKBANK`, `AKBANK\Risk` hepsi olur).
+- `--no-folders`: klasör satırlarını yazmaz, sadece universe'ler.
+
+## Çıktı
+`reports\universe_security_export_<zaman>.csv` (UTF-8 BOM, `;` ayraç; Excel'de çift tıklayınca açılır):
+
+`TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;NOT`
+
+- Her satır: bir nesnedeki bir **açık (explicit)** principal + access level. Bir principal'ın iki access level'ı varsa iki satır.
+- `TUR`: `UNX`, `UNV` veya `Folder`. Satırlar yola göre sıralı: klasör, hemen altında içindekiler.
+- `PRINCIPAL_TUR`: `UserGroup`, `User` vb.
+- `NOT`: `açık yetki yok (sadece miras)`, `sadece advanced rights` (access level yok, özel haklar var) veya `OKUNAMADI: ...`.
+
+**Miras (inherited) yetkiler:** CMC'nin User Security ekranı üst klasörlerden gelen yetkileri de gösterir. Döküm her nesnenin
+sadece kendi açık yetkilerini yazar; klasörler de dökülür, böylece bir universe'ün tam yetkisi =
+kendi satırları + yolundaki klasörlerin (en üstte `/Universes`) satırları. Excel'de `YOL` kolonunda filtreleyerek bakılabilir.
+Advanced rights'ın tek tek hangi hakları içerdiği yazılmaz.
+
+Bu döküm, `UniverseSecurityApp`'in kullandığı okuma kodunu (`SecurityOps.explicitAccessLevels`) gerçek SDK'da
+risksiz denemenin de yoludur: önce birkaç universe için döküm alıp CMC ile karşılaştırın.
+

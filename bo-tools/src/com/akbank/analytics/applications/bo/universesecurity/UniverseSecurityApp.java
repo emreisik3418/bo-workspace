@@ -328,7 +328,7 @@ public final class UniverseSecurityApp {
         return objs.size() == 1 ? (IInfoObject) objs.get(0) : null;
     }
 
-    private static UniverseTree loadTree(IInfoStore store) throws SDKException {
+    static UniverseTree loadTree(IInfoStore store) throws SDKException {
         UniverseTree tree = new UniverseTree();
         // Klasörler ve universe'ler ayrı sorgularla (biri sorun çıkarırsa log'daki sayılardan anlaşılsın)
         for (Object x : store.query("SELECT TOP 200000 SI_ID, SI_NAME, SI_PARENTID, SI_KIND FROM CI_APPOBJECTS WHERE SI_KIND='Folder'")) {
@@ -377,7 +377,7 @@ public final class UniverseSecurityApp {
         return null;
     }
 
-    private static NameIndex loadNames(IInfoStore store, String query) throws SDKException {
+    static NameIndex loadNames(IInfoStore store, String query) throws SDKException {
         NameIndex idx = new NameIndex();
         for (Object x : store.query(query)) {
             IInfoObject o = (IInfoObject) x;
@@ -387,7 +387,7 @@ public final class UniverseSecurityApp {
     }
 
     /** Yedekte geçen ama grup/access level olmayan principal'ların (kullanıcılar vb.) adları. */
-    private static Map<Integer, String> principalNames(IInfoStore store, List<Integer> ids) throws SDKException {
+    static Map<Integer, String> principalNames(IInfoStore store, List<Integer> ids) throws SDKException {
         Map<Integer, String> r = new HashMap<>();
         for (int from = 0; from < ids.size(); from += BATCH_SIZE) {
             StringBuilder in = new StringBuilder();
