@@ -91,7 +91,9 @@ public final class UniverseSecurityExportApp {
         }
         if (positional.size() != 1) {
             log.error(USAGE);
-            log.error("1 parametre bekleniyordu, " + positional.size() + " geldi. Boşluk içeren değerleri \"tırnak\" içine alın.");
+            log.error("1 parametre (credentials.json) bekleniyordu, " + positional.size() + " geldi. "
+                    + "Bu uygulama liste dosyası almaz; boşluk içeren değerleri \"tırnak\" içine alın. Gelenler:");
+            for (int i = 0; i < positional.size(); i++) log.error("  [" + (i + 1) + "] " + positional.get(i));
             return 2;
         }
         String folderPrefix = folderArg == null ? null : folderPath(folderArg);
