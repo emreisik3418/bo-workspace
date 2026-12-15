@@ -106,7 +106,12 @@ Toplu çalıştırma: `run_universe_security_export.bat`.
 ## Çıktı
 `reports\universe_security_export_<zaman>.csv` (UTF-8 BOM, `;` ayraç; Excel'de çift tıklayınca açılır):
 
-`TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;NOT`
+`TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;PRINCIPAL_CUID;ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;ACCESS_LEVEL_CUID;NOT`
+
+- Atama listesine dönüştürme: `CUID` + `PRINCIPAL_CUID` + `ACCESS_LEVEL_CUID` (ya da `SI_ID` + `PRINCIPAL_ID` +
+  `ACCESS_LEVEL_ID`) kolonları sırayla UNIVERSE / GRUP / ACCESS_LEVEL olur. SI_ID'ler ortama özeldir; CUID'ler nesne
+  Promotion Management ile taşındıysa ortamlar arasında aynıdır. Sadece `TUR` UNX/UNV ve `PRINCIPAL_TUR` UserGroup
+  satırları atanabilir.
 
 - Her satır: bir nesnedeki bir **açık (explicit)** principal + access level. Bir principal'ın iki access level'ı varsa iki satır.
 - `TUR`: `UNX`, `UNV` veya `Folder`. Satırlar yola göre sıralı: klasör, hemen altında içindekiler.

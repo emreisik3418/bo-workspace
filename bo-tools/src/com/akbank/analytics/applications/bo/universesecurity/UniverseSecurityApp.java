@@ -416,6 +416,7 @@ public final class UniverseSecurityApp {
         private final Map<String, List<Integer>> exact = new HashMap<>();
         private final Map<String, List<Integer>> upper = new HashMap<>();
         private final Map<String, Integer> cuids = new HashMap<>();
+        private final Map<Integer, String> idToCuid = new HashMap<>();
         private final Map<Integer, String> names = new HashMap<>();
 
         void add(int id, String name) { add(id, name, null); }
@@ -425,7 +426,10 @@ public final class UniverseSecurityApp {
             names.put(id, n);
             put(exact, n, id);
             put(upper, n.toUpperCase(TR), id);
-            if (cuid != null && !cuid.trim().isEmpty()) cuids.put(cuid.trim(), id);
+            if (cuid != null && !cuid.trim().isEmpty()) {
+                cuids.put(cuid.trim(), id);
+                idToCuid.put(id, cuid.trim());
+            }
         }
 
         private static void put(Map<String, List<Integer>> m, String k, int id) {
@@ -452,6 +456,8 @@ public final class UniverseSecurityApp {
         }
 
         String name(int id) { return names.get(id); }
+
+        String cuid(int id) { return idToCuid.get(id); }
 
         String names(List<Integer> ids) {
             List<String> s = new ArrayList<>();

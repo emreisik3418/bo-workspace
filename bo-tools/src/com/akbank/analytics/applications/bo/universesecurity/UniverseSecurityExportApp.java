@@ -175,7 +175,7 @@ public final class UniverseSecurityExportApp {
             for (Map<Integer, List<Integer>> m : security.values()) {
                 for (Integer p : m.keySet()) if (groups.name(p) == null) unknown.add(p);
             }
-            Map<Integer, String> others = UniverseSecurityApp.principalNames(store, new ArrayList<>(unknown));
+            Map<Integer, String[]> others = principalInfo(store, new ArrayList<>(unknown));
 
             // ---- 5) CSV
             int lines = write(csv, targets, security, errors, groups, levels, others);
@@ -235,43 +235,46 @@ public final class UniverseSecurityExportApp {
     /** Excel'de doğrudan açılsın diye UTF-8 BOM + ';' ayraç. */
     private static int write(Path file, List<Target> targets, Map<Integer, Map<Integer, List<Integer>>> security,
                              Map<Integer, String> errors, UniverseSecurityApp.NameIndex groups,
-                             UniverseSecurityApp.NameIndex levels, Map<Integer, String> others) throws IOException {
+                             UniverseSecurityApp.NameIndex levels, Map<Integer, String[]> others) throws IOException {
         Files.createDirectories(file.getParent());
         int n = 0;
         try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             w.write('﻿');
-            w.write("TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;NOT\r\n");
+            w.write("TUR;YOL;AD;SI_ID;CUID;PRINCIPAL_TUR;PRINCIPAL_ID;PRINCIPAL_AD;PRINCIPAL_CUID;"
+                    + "ACCESS_LEVEL_ID;ACCESS_LEVEL_AD;ACCESS_LEVEL_CUID;NOT\r\n");
             for (Target t : targets) {
                 String head = t.type + ";" + cell(t.path) + ";" + cell(t.name) + ";" + t.id + ";" + cell(t.cuid) + ";";
                 if (errors.containsKey(t.id)) {
-                    w.write(head + ";;;;;" + cell("OKUNAMADI: " + errors.get(t.id)) + "\r\n");
+                    w.write(head + EMPTY_PRINCIPAL + cell("OKUNAMADI: " + errors.get(t.id)) + "\r\n");
                     n++;
                     continue;
                 }
                 Map<Integer, List<Integer>> m = security.get(t.id);
                 if (m == null || m.isEmpty()) {
-                    w.write(head + ";;;;;açık yetki yok (sadece miras)\r\n");
+                    w.write(head + EMPTY_PRINCIPAL + "açık yetki yok (sadece miras)\r\n");
                     n++;
                     continue;
                 }
                 for (Map.Entry<Integer, List<Integer>> p : m.entrySet()) {
                     String gname = groups.name(p.getKey());
-                    String ptype, pname;
+                    String ptype, pname, pcuid;
                     if (gname != null) {
                         ptype = "UserGroup";
                         pname = gname;
+                        pcuid = groups.cuid(p.getKey());
                     } else {
-                        String o = others.get(p.getKey());   // "Ad (Kind)"
-                        ptype = kindOf(o);
-                        pname = nameOf(o);
+                        String[] o = others.get(p.getKey());   // {ad, tür, cuid}
+                        ptype = o == null ? "?" : o[1];
+                        pname = o == null ? "(bulunamadı)" : o[0];
+                        pcuid = o == null ? null : o[2];
                     }
-                    String phead = head + cell(ptype) + ";" + p.getKey() + ";" + cell(pname) + ";";
+                    String phead = head + cell(ptype) + ";" + p.getKey() + ";" + cell(pname) + ";" + cell(pcuid) + ";";
                     if (p.getValue().isEmpty()) {
-                        w.write(phead + ";;sadece advanced rights\r\n");
+                        w.write(phead + ";;;sadece advanced rights\r\n");
                         n++;
                     }
                     for (Integer role : p.getValue()) {
-                        w.write(phead + role + ";" + cell(levels.name(role)) + ";\r\n");
+                        w.write(phead + role + ";" + cell(levels.name(role)) + ";" + cell(levels.cuid(role)) + ";\r\n");
                         n++;
                     }
                 }
@@ -280,18 +283,24 @@ public final class UniverseSecurityExportApp {
         return n;
     }
 
-    /** "Ad (Kind)" -> "Kind" */
-    static String kindOf(String nameAndKind) {
-        if (nameAndKind == null) return "?";
-        int i = nameAndKind.lastIndexOf(" (");
-        return i < 0 || !nameAndKind.endsWith(")") ? "?" : nameAndKind.substring(i + 2, nameAndKind.length() - 1);
-    }
+    /** PRINCIPAL_TUR ... ACCESS_LEVEL_CUID boş (7 kolon), ardından NOT. */
+    private static final String EMPTY_PRINCIPAL = ";;;;;;;";
 
-    /** "Ad (Kind)" -> "Ad" */
-    static String nameOf(String nameAndKind) {
-        if (nameAndKind == null) return "(bulunamadı)";
-        int i = nameAndKind.lastIndexOf(" (");
-        return i < 0 || !nameAndKind.endsWith(")") ? nameAndKind : nameAndKind.substring(0, i);
+    /** Grup olmayan principal'lar (kullanıcılar vb.): SI_ID -> {ad, tür, cuid}. */
+    private static Map<Integer, String[]> principalInfo(IInfoStore store, List<Integer> ids) throws com.crystaldecisions.sdk.exception.SDKException {
+        Map<Integer, String[]> r = new HashMap<>();
+        for (int from = 0; from < ids.size(); from += BATCH_SIZE) {
+            StringBuilder in = new StringBuilder();
+            for (Integer id : ids.subList(from, Math.min(from + BATCH_SIZE, ids.size()))) {
+                if (in.length() > 0) in.append(',');
+                in.append(id);
+            }
+            for (Object x : store.query("SELECT TOP " + (BATCH_SIZE * 2) + " SI_ID, SI_NAME, SI_KIND, SI_CUID FROM CI_SYSTEMOBJECTS WHERE SI_ID IN (" + in + ")")) {
+                IInfoObject o = (IInfoObject) x;
+                r.put(o.getID(), new String[] {o.getTitle(), o.getKind(), o.getCUID()});
+            }
+        }
+        return r;
     }
 
     private static String cell(String s) {
