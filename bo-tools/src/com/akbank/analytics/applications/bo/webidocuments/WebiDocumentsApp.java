@@ -345,7 +345,16 @@ public final class WebiDocumentsApp {
                     }
 
                     // ---- 5) Rapor rapor: REST -> kapat -> veri kaynağı -> DB (COMMIT) -> CSV
+                    // Universe'ler baştan önbelleğe: döngü sırasında CMS'e sadece universe dışı kaynaklar için gidilir
                     Map<Integer, String[]> dsCache = new HashMap<>();
+                    try {
+                        dsCache.putAll(reader.loadUniverses());
+                        log.info("Universe listesi önbelleğe alındı: " + dsCache.size());
+                    } catch (Exception e) {
+                        log.warn("Universe listesi baştan okunamadı, rapor rapor sorulacak: " + RunLog.describe(e));
+                    }
+                    boolean[] cmsDown = {false};
+                    int deferred = 0;
                     int done = 0, written = 0, writtenRows = 0, kept = 0, dbFailed = 0, restFailed = 0;
                     int restStreak = 0, dbStreak = 0, retryOk = 0, docErrors = 0;
                     boolean aborted = false;
@@ -424,8 +433,14 @@ public final class WebiDocumentsApp {
                                     aborted = true;
                                 }
                             }
+                            if (rows != null && !resolveDataSources(reader, rows, dsCache, cmsDown, log)) {
+                                // CMS bağlantısı yok, veri kaynağı adı çözülemedi: yazılmaz, sonraki çalıştırmada işlenir
+                                // (yeni rapor yine NEW, değişmiş rapor yine CHANGED görünür; eski satırları korunur)
+                                deferred++;
+                                csv.doc("DEFERRED", d, "CMS baglantisi yok, veri kaynagi cozulemedi; sonraki calismada islenir");
+                                rows = null;
+                            }
                             if (rows != null) {
-                                resolveDataSources(reader, rows, dsCache);
                                 for (WebiDocumentRow r : rows) r.rowId = ++rowId;
                                 String csvAction = action.name();
                                 if (o.apply) {
@@ -492,6 +507,9 @@ public final class WebiDocumentsApp {
                     }
 
                     if (retryOk > 0) log.info("Yeni REST oturumuyla kurtarılan rapor: " + retryOk);
+                    if (deferred > 0) {
+                        log.warn("CMS bağlantısı koptuğu için ertelenen rapor: " + deferred + " (sonraki çalıştırmada işlenir)");
+                    }
                     if (docErrors > 0) {
                         log.info("Açılamayan rapor (dosya yok / yedeğin aslı yok): " + docErrors + " (QUERY_NAME = '"
                                 + WebiDocumentRow.NO_FILE_MARKER + "' / '" + WebiDocumentRow.NO_ORIGINAL_MARKER
@@ -505,7 +523,7 @@ public final class WebiDocumentsApp {
                             deleteSkipped ? 0 : (o.apply ? plan.toDelete.size() : 0),
                             o.apply ? "" : " (DRY-RUN: DB'ye yazılmadı)"));
                     if (aborted) return 2;
-                    return restFailed > 0 || dbFailed > 0 || pathFailed > 0 || deleteSkipped ? 1 : 0;
+                    return restFailed > 0 || dbFailed > 0 || pathFailed > 0 || deferred > 0 || deleteSkipped ? 1 : 0;
                 }
             }
         }
@@ -558,16 +576,29 @@ public final class WebiDocumentsApp {
     }
 
     /** Raporun satırlarındaki veri kaynağı SI_ID'lerini CUID / ada çevirir (önbellekli; bilinmeyenler için tek CMS sorgusu). */
-    private static void resolveDataSources(CmsWebiReader reader, List<WebiDocumentRow> rows, Map<Integer, String[]> cache)
-            throws Exception {
+    /**
+     * Satırlardaki veri kaynağı SI_ID'lerini CUID / ada çevirir (önce önbellek, bilinmeyenler için tek CMS sorgusu).
+     * CMS hata verirse (ör. saatler sonra oturum düşmüş) false döner ve cmsDown işaretlenir: o andan sonra CMS'e hiç
+     * gidilmez, önbellekte olmayan kaynağı olan raporlar ertelenir; önbellekte olanlar işlenmeye devam eder.
+     */
+    static boolean resolveDataSources(CmsWebiReader reader, List<WebiDocumentRow> rows, Map<Integer, String[]> cache,
+                                      boolean[] cmsDown, RunLog log) {
         Set<Integer> unknown = new LinkedHashSet<>();
         for (WebiDocumentRow r : rows) {
             Integer id = parseId(r.dataSourceId);
             if (id != null && !cache.containsKey(id)) unknown.add(id);
         }
         if (!unknown.isEmpty()) {
-            Map<Integer, String[]> found = reader.resolveDataSources(unknown);
-            for (Integer id : unknown) cache.put(id, found.get(id));   // bulunamayan da (null) önbelleğe: tekrar sorulmasın
+            if (cmsDown[0]) return false;
+            try {
+                Map<Integer, String[]> found = reader.resolveDataSources(unknown);
+                for (Integer id : unknown) cache.put(id, found.get(id));   // bulunamayan da (null) önbelleğe: tekrar sorulmasın
+            } catch (Exception e) {
+                cmsDown[0] = true;
+                log.error("CMS bağlantısı koptu; bundan sonra veri kaynağı önbellekte olmayan raporlar ertelenecek"
+                        + " (sonraki çalıştırmada işlenir), diğerleri devam ediyor", e);
+                return false;
+            }
         }
         for (WebiDocumentRow r : rows) {
             Integer id = parseId(r.dataSourceId);
@@ -580,6 +611,7 @@ public final class WebiDocumentsApp {
                 r.note = join(r.note, "veri kaynagi CMS'te bulunamadi: " + r.dataSourceId);
             }
         }
+        return true;
     }
 
     /** Bağlantı koptuysa bir kez yeniden bağlanıp tekrar dener. */

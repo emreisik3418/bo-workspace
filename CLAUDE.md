@@ -23,6 +23,8 @@ Yeni bir oturuma başlarken önce bunu oku. Kullanıcıyla Türkçe konuş.
     klasör adı değişince / rapor taşınınca UPDATED_TIME DEĞİŞMİYOR: PATH (TO_NCHAR ile okunur) ayrıca karşılaştırılır, farklıysa
     REST'siz sadece PATH güncellenir (UPDATE; ORA-01031 ise ROWID + INSERT..SELECT + DELETE); karşılaştırmada CMS yolu ISO-8859-9'a çevrilir.
     her rapor işlenince REST'te kapatılır; REST hatasında oturum yenilenip bir kez daha denenir, 1000 raporda bir düzenli yenileme.
+    CMS oturumu ~8 saat sonra düştü ("Unable to reconnect to the CMS", resolveDataSources'ta): universe'ler işin başında önbelleğe alınır,
+    CMS hatasında ortam durmaz; önbellekte olmayan kaynağı olan rapor DEFERRED (yazılmaz, sonraki çalıştırmada NEW/CHANGED kalır).
     WIS 30951 (dosya FRS'de yok; silinen raporların yedekleri, SI_ID'leri ardışık gruplar halinde) rapor hatasıdır: oturum yenilenmez,
     art arda sayacına ve çıkış koduna girmez; QUERY_NAME='FILE NOT FOUND (WIS 30951)' işaretiyle yazılır. Aynısı WIS 30953 (yedek rapor,
     aslı silinmiş) için 'ORIGINAL NOT FOUND (WIS 30953)'; açılamayan rapor kapatılmaz ("does not exist" uyarısı). İşaretli rapor sadece

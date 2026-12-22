@@ -155,6 +155,27 @@ final class CmsWebiReader {
     }
 
     /** Veri kaynağı SI_ID'leri -> {CUID, ad, tür}. Önce CI_APPOBJECTS (universe'ler), kalanlar CI_INFOOBJECTS. */
+    /**
+     * Tüm universe'ler (UNX + UNV): SI_ID -> {CUID, ad, tür}. İşin başında bir kez okunur; uzun REST döngüsü sırasında
+     * CMS'e neredeyse hiç gidilmez (saatler süren işte CMS oturumu düşebiliyor: "Unable to reconnect to the CMS").
+     */
+    Map<Integer, String[]> loadUniverses() throws SDKException {
+        Map<Integer, String[]> result = new HashMap<>();
+        int lastId = 0;
+        while (true) {
+            IInfoObjects page = store.query("SELECT TOP " + PAGE + " SI_ID, SI_CUID, SI_NAME, SI_KIND FROM CI_APPOBJECTS"
+                    + " WHERE SI_KIND IN ('DSL.Universe','Universe') AND SI_ID > " + lastId + " ORDER BY SI_ID");
+            if (page.size() == 0) break;
+            for (Object o : page) {
+                IInfoObject io = (IInfoObject) o;
+                result.put(io.getID(), new String[]{io.getCUID(), io.getTitle(), io.getKind()});
+                lastId = Math.max(lastId, io.getID());
+            }
+            if (page.size() < PAGE) break;
+        }
+        return result;
+    }
+
     Map<Integer, String[]> resolveDataSources(Collection<Integer> ids) throws SDKException {
         Map<Integer, String[]> result = new HashMap<>();
         Set<Integer> pending = new LinkedHashSet<>(ids);

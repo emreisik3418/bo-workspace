@@ -27,6 +27,10 @@ Her ortamda önce DB'deki mevcut durum (`CUID` → `UPDATED_TIME`) okunur, CMS l
   Rapor CMS universe bilgisiyle ve bu işaretle yazılır (CSV DURUM `NO_FILE`). Her gün tekrar denenmez; CMS'te değişirse
   (UPDATED_TIME) ya da `--full` ile yeniden denenir. Art arda hata sayacına ve çıkış koduna girmez; açılmadığı için kapatma
   denemesi de yapılmaz. Listelemek için `sql/webidocuments_karsilastirma.txt` 7. sorgu.
+- **CMS bağlantısı kopması:** İşin başında tüm universe'ler (UNX + UNV) önbelleğe alınır; uzun REST döngüsünde CMS'e sadece
+  universe dışı kaynaklar için gidilir. Saatler süren işte CMS oturumu düşerse ("Unable to reconnect to the CMS") ortam
+  durmaz: veri kaynağı önbellekte olan raporlar işlenmeye devam eder, olmayanlar yazılmaz (`DEFERRED`) ve sonraki çalıştırmada
+  işlenir. İlk tam çalıştırmada GMP03 8 saat / 15.800 rapordan sonra bu yüzden durmuştu.
 - **REST oturumu yenileme:** diğer REST hatalarında oturum yenilenip (eski oturum logoff) rapor bir kez daha denenir;
   ayrıca 1000 raporda bir oturum düzenli yenilenir.
 - Korumalar: art arda 20 raporda REST hatası (sunucu düşmüş olabilir) ya da 5 raporda DB hatası → ortam durur,
@@ -106,7 +110,7 @@ universe başına bir satır yazılır, QUERY alanları boş kalır. Sorgusu / u
   `ISLEM`, `DURUM`, `DATASOURCE_TYPE`, `DATASOURCE_ID`, `NOT`. Değişmeyen raporlar CSV'ye yazılmaz (sadece sayısı logda).
 - `logs\webidocuments_*.log`
 
-**ISLEM:** `NEW`, `CHANGED`, `RETRY`, `PATH_CHANGED` (NOT kolonunda eski yol) (yazıldı / dry-run'da yazılacak), `FAILED` (DB hatası), `SKIPPED` (REST hatası,
+**ISLEM:** `NEW`, `CHANGED`, `RETRY`, `PATH_CHANGED` (NOT kolonunda eski yol), `DEFERRED` (CMS koptu, sonraki çalıştırmada) (yazıldı / dry-run'da yazılacak), `FAILED` (DB hatası), `SKIPPED` (REST hatası,
 DB'deki satırlar korundu), `DELETED` / `DELETE` (dry-run) / `DELETE_SKIPPED` (silme koruması).
 
 **DURUM (satır):** `NO_FILE` (rapor açılamıyor: WIS 30951 / 30953, işaretli), `QUERY` (REST'ten sorgu okundu), `NO_QUERY` (raporda sorgu yok), `CMS_ONLY` (--no-query),
