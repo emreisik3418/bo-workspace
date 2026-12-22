@@ -37,7 +37,7 @@ import java.util.Set;
  *
  * Kullanım:
  *   WebiDocumentsApp <credentials.json> [--env HOST:6400 | --env all] [--rest http://HOST:6405/biprws]
- *                    [--scope all|public] [--include-temp] [--folder "/Public Folders/AKBANK"] [--limit N]
+ *                    [--scope all|public] [--include-temp] [--max-minutes N] [--folder "/Public Folders/AKBANK"] [--limit N]
  *                    [--no-query] [--full] [--table SEMA.TABLO] [--apply] [--force]
  *
  *   --env      : ortam (credentials.json system.cms); "all" = tüm ortamlar sırayla, biri hata verirse diğerleri devam eder
@@ -45,6 +45,8 @@ import java.util.Set;
  *   --scope    : all (varsayılan) = Public Folders + kişisel klasörler ("User Folders/<kullanıcı>/...") + Inbox
  *                ("User <kullanıcı>'s Inbox"); public = sadece Public Folders
  *   --include-temp : "~" ile başlayan sistem klasörleri (ör. ~WebIntelligence, otomatik kayıt) de alınsın
+ *   --max-minutes N : iş N dakikayı geçince düzgünce durur (yazılanlar kalır, kalanlar sonraki çalıştırmada); gece
+ *                penceresine sığmayan birikmiş iş birkaç geceye bölünür. Değişmiş raporlar yenilerden önce işlenir.
  *   --folder   : sadece bu klasörün altı (test için; silme adımı yapılmaz)
  *   --limit    : ilk N rapor (test için; silme adımı yapılmaz)
  *   --no-query : REST'e gitmeden sadece CMS: rapor x universe satırları, QUERY alanları boş
@@ -58,7 +60,7 @@ import java.util.Set;
 public final class WebiDocumentsApp {
 
     private static final String USAGE = "Kullanım: WebiDocumentsApp <credentials.json> [--env HOST:6400 | all] [--rest URL]"
-            + " [--scope all|public] [--include-temp] [--folder \"/Public Folders/...\"] [--limit N] [--no-query] [--full] [--table SEMA.TABLO] [--apply] [--force]";
+            + " [--scope all|public] [--include-temp] [--max-minutes N] [--folder \"/Public Folders/...\"] [--limit N] [--no-query] [--full] [--table SEMA.TABLO] [--apply] [--force]";
 
     /** Art arda bu kadar raporda REST hatası olursa (sunucu düşmüş olabilir) ortam durdurulur. */
     private static final int MAX_CONSECUTIVE_REST_FAIL = 20;
@@ -94,7 +96,7 @@ public final class WebiDocumentsApp {
         // ---- Parametreler
         List<String> positional = new ArrayList<>();
         String envArg = null, restArg = null, folder = null, table = WebiDocumentsDao.DEFAULT_TABLE;
-        int limit = 0;
+        int limit = 0, maxMinutes = 0;
         boolean apply = false, force = false, noQuery = false, full = false, personal = true, includeTemp = false;
         for (int i = 0; i < args.length; i++) {
             String a = args[i];
@@ -103,6 +105,7 @@ public final class WebiDocumentsApp {
             else if ("--no-query".equalsIgnoreCase(a)) noQuery = true;
             else if ("--full".equalsIgnoreCase(a)) full = true;
             else if ("--include-temp".equalsIgnoreCase(a)) includeTemp = true;
+            else if ("--max-minutes".equalsIgnoreCase(a) && i + 1 < args.length) maxMinutes = Integer.parseInt(args[++i].trim());
             else if ("--scope".equalsIgnoreCase(a) && i + 1 < args.length) {
                 String sc = args[++i].trim();
                 if ("public".equalsIgnoreCase(sc)) personal = false;
@@ -148,6 +151,8 @@ public final class WebiDocumentsApp {
         o.full = full;
         o.personal = personal;
         o.includeTemp = includeTemp;
+        o.deadline = maxMinutes > 0 ? System.currentTimeMillis() + maxMinutes * 60000L : 0;
+        if (maxMinutes > 0) log.info("Zaman sınırı: " + maxMinutes + " dk (" + new SimpleDateFormat("dd.MM.yyyy HH:mm").format(new Date(o.deadline)) + ")");
         o.table = table;
         o.dao = dao;
         o.exportDate = exportDate;
@@ -184,6 +189,11 @@ public final class WebiDocumentsApp {
         for (int i = 0; i < envs.size(); i++) {
             BoEnvironment env = envs.get(i);
             log.info("========== Ortam " + (i + 1) + "/" + envs.size() + ": " + env.getCms() + " ==========");
+            if (o.timeUp()) {
+                log.warn("[" + env.getCms() + "] zaman sınırı doldu, ortam bu çalıştırmada atlandı (sonraki çalıştırmada işlenir)");
+                results.put(env.getCms(), 1);
+                continue;
+            }
             int code;
             try {
                 code = runEnv(o, env, log);
@@ -217,6 +227,9 @@ public final class WebiDocumentsApp {
         String restArg, folder, table, stamp;
         int limit;
         boolean apply, force, noQuery, full, personal, includeTemp;
+        long deadline;   // 0: sınır yok
+
+        boolean timeUp() { return deadline > 0 && System.currentTimeMillis() >= deadline; }
         WebiDocumentsDao dao;
         Date exportDate;
         AppConfig config;
@@ -298,10 +311,14 @@ public final class WebiDocumentsApp {
                 log.info("Plan: " + plan);
                 List<WebiDocument> work = new ArrayList<>();
                 List<WebiDocument> pathWork = new ArrayList<>();   // sadece yolu değişenler: REST'e gidilmez
+                List<WebiDocument> newWork = new ArrayList<>();
                 for (Map.Entry<WebiDocument, SyncPlan.Action> e : plan.actions.entrySet()) {
                     if (e.getValue() == SyncPlan.Action.PATH_CHANGED) pathWork.add(e.getKey());
+                    else if (e.getValue() == SyncPlan.Action.NEW) newWork.add(e.getKey());
                     else if (e.getValue() != SyncPlan.Action.UNCHANGED) work.add(e.getKey());
                 }
+                // Önce tablodaki mevcut raporlar (değişmiş / tekrar), sonra yeniler: zaman sınırında mevcut veri güncel kalır
+                work.addAll(newWork);
 
                 Path csvPath = o.base.resolve("reports").resolve("webidocuments_" + fileSafe(cms) + "_" + o.stamp + ".csv");
                 try (CsvOut csv = new CsvOut(csvPath, system, o.exportDate)) {
@@ -357,10 +374,17 @@ public final class WebiDocumentsApp {
                     int deferred = 0;
                     int done = 0, written = 0, writtenRows = 0, kept = 0, dbFailed = 0, restFailed = 0;
                     int restStreak = 0, dbStreak = 0, retryOk = 0, docErrors = 0;
+                    boolean timeUp = false;
                     boolean aborted = false;
                     long started = System.currentTimeMillis();
                     try {
                         for (WebiDocument d : work) {
+                            if (o.timeUp()) {
+                                timeUp = true;
+                                log.warn("Zaman sınırı doldu: " + (work.size() - done) + " rapor sonraki çalıştırmaya kaldı"
+                                        + " (yazılanlar DB'de; kalanlar yine yeni / değişmiş görünecek).");
+                                break;
+                            }
                             done++;
                             SyncPlan.Action action = plan.actions.get(d);
                             List<WebiDocumentRow> rows;
@@ -523,7 +547,7 @@ public final class WebiDocumentsApp {
                             deleteSkipped ? 0 : (o.apply ? plan.toDelete.size() : 0),
                             o.apply ? "" : " (DRY-RUN: DB'ye yazılmadı)"));
                     if (aborted) return 2;
-                    return restFailed > 0 || dbFailed > 0 || pathFailed > 0 || deferred > 0 || deleteSkipped ? 1 : 0;
+                    return restFailed > 0 || dbFailed > 0 || pathFailed > 0 || deferred > 0 || timeUp || deleteSkipped ? 1 : 0;
                 }
             }
         }

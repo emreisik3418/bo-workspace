@@ -93,6 +93,9 @@ universe başına bir satır yazılır, QUERY alanları boş kalır. Sorgusu / u
   `public` = sadece Public Folders. Adı `~` ile başlayan sistem klasörleri (ör. `~WebIntelligence`, otomatik kayıt)
   varsayılan olarak alınmaz; almak için `--include-temp`. Kişisel / Inbox raporlarını REST'ten okumak için BO kullanıcısının
   bu klasörlerde görme yetkisi olmalı (yoksa rapor REST hatası verir, CMS universe bilgisiyle yazılır).
+- `--max-minutes N`: iş N dakikayı geçince düzgünce durur; yazılanlar kalır, kalanlar sonraki çalıştırmada (yine yeni /
+  değişmiş görünürler). Gece penceresine sığmayan birikmiş iş birkaç geceye bölünür; ör. 22:00 başlangıç için `--max-minutes 600`.
+  Sıra: önce tablodaki mevcut raporların değişenleri / tekrarları, sonra yeniler (zaman sınırında mevcut veri güncel kalır).
 - `--folder`, `--limit`: test için. `--apply` ile kullanılabilir (sadece o raporlar yazılır); liste eksik olduğu için **silme yapılmaz**.
 - `--no-query`: REST'e gitmeden yalnız CMS (hızlı); satır = rapor × universe, QUERY alanları boş.
 - `--apply`: **verilmezse DRY-RUN**, DB'ye yazılmaz, sadece CSV.
