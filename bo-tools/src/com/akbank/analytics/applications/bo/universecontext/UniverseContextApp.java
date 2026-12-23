@@ -46,7 +46,8 @@ import java.util.stream.Stream;
  * Kullanım:
  *   UniverseContextApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin] [--joins]
  *
- *   --folder   : sadece bu klasör ve altındaki universe'ler
+ *   --folder   : sadece bu klasör ve altındaki universe'ler. Önce kökten aranır (AKBANK = /Universes/AKBANK);
+ *                bulunamazsa klasör adı / yol parçası ağacın herhangi bir yerinde aranır (UNX_ODS -> /Universes/AKBANK/UNX_ODS)
  *   --universe : sadece adında bu metin geçen universe'ler (büyük/küçük harf duyarsız)
  *   --joins    : her context'teki join'leri de yaz (yoksa her context tek satır: ContextRows.HEADER)
  *
@@ -110,11 +111,11 @@ public final class UniverseContextApp {
             for (int i = 0; i < positional.size(); i++) log.error("  [" + (i + 1) + "] " + positional.get(i));
             return 2;
         }
-        String folderPrefix = folderArg == null ? null : UniverseRef.normalizePath(folderArg);
         String stamp = new SimpleDateFormat("yyyyMMdd_HHmmss").format(new Date());
 
         log.info("Başladı (sadece okuma, universe'ler kaydedilmez / yayınlanmaz).");
-        log.info("Kapsam: " + (folderPrefix == null ? "tüm Universes ağacı" : folderPrefix + " ve altı")
+        log.info("Kapsam: " + (UniverseRef.folderSegments(folderArg) == null ? "tüm Universes ağacı"
+                        : "klasör '" + String.join("/", UniverseRef.folderSegments(folderArg)) + "' ve altı")
                 + (nameFilter == null ? "" : ", adında '" + nameFilter + "' geçenler")
                 + (joins ? ", join'ler dahil" : ", context başına tek satır"));
         log.info("Log: " + log.getPath());
@@ -136,7 +137,18 @@ public final class UniverseContextApp {
             IInfoStore store = session.getInfoStore();
             log.info("[" + cms + "] Bağlanıldı.");
 
-            List<Target> targets = listUnx(store, folderPrefix, nameFilter);
+            boolean[] anywhere = new boolean[1];
+            List<Target> targets = listUnx(store, folderArg, nameFilter, anywhere);
+            if (anywhere[0] && !targets.isEmpty()) {
+                java.util.Set<String> folders = new java.util.TreeSet<>(String.CASE_INSENSITIVE_ORDER);
+                for (Target t : targets) folders.add(t.path.substring(0, t.path.lastIndexOf('/')));
+                log.info("Klasör kökten bulunamadı, ağacın her yerinde arandı. Eşleşen klasörler (" + folders.size() + "):");
+                int shown = 0;
+                for (String f : folders) {
+                    if (++shown > 20) { log.info("  ... (+" + (folders.size() - 20) + ")"); break; }
+                    log.info("  " + f);
+                }
+            }
             log.info("Kapsamdaki UNX universe: " + targets.size());
             if (targets.isEmpty()) {
                 log.error("Kapsamda UNX universe yok. --folder / --universe değerini kontrol edin "
@@ -275,7 +287,7 @@ public final class UniverseContextApp {
     }
 
     /** CMS'teki UNX'ler (köke bağlı olanlar), kapsam filtresiyle, yola göre sıralı. */
-    static List<Target> listUnx(IInfoStore store, String folderPrefix, String nameFilter) throws Exception {
+    static List<Target> listUnx(IInfoStore store, String folderText, String nameFilter, boolean[] anywhereUsed) throws Exception {
         UniverseTree tree = new UniverseTree();
         for (Object x : store.query("SELECT TOP 200000 SI_ID, SI_NAME, SI_PARENTID FROM CI_APPOBJECTS WHERE SI_KIND='Folder'")) {
             IInfoObject o = (IInfoObject) x;
@@ -285,22 +297,20 @@ public final class UniverseContextApp {
             IInfoObject o = (IInfoObject) x;
             tree.addUniverse(o.getID(), o.getParentID(), o.getTitle(), o.getCUID(), false);
         }
-        return select(tree, folderPrefix, nameFilter);
+        return select(tree, folderText, nameFilter, anywhereUsed);
     }
 
-    static List<Target> select(UniverseTree tree, String folderPrefix, String nameFilter) {
-        List<Target> r = new ArrayList<>();
-        String f = folderPrefix == null ? null : folderPrefix.toUpperCase(Locale.ROOT);
-        String n = nameFilter == null || nameFilter.isEmpty() ? null : nameFilter.toLowerCase(new Locale("tr", "TR"));
-        for (UniverseTree.Node node : tree.all()) {
-            if (!node.universe || node.unv) continue;
-            String path = tree.pathOf(node.id);
-            if (path == null) continue;
-            String p = path.toUpperCase(Locale.ROOT);
-            if (f != null && !p.equals(f) && !p.startsWith(f + "/")) continue;
-            if (n != null && !node.name.toLowerCase(new Locale("tr", "TR")).contains(n)) continue;
-            String cmsPath = tree.cmsPathOf(node.id);
-            r.add(new Target(node.id, path, node.cuid, cmsPath != null ? cmsPath : path));
+    static List<Target> select(UniverseTree tree, String folderText, String nameFilter) {
+        return select(tree, folderText, nameFilter, null);
+    }
+
+    /** Önce klasör kökten; hiç universe çıkmazsa ağacın herhangi bir yerinde (anywhereUsed[0] = true). */
+    static List<Target> select(UniverseTree tree, String folderText, String nameFilter, boolean[] anywhereUsed) {
+        List<String> segs = UniverseRef.folderSegments(folderText);
+        List<Target> r = collect(tree, segs, false, nameFilter);
+        if (r.isEmpty() && segs != null) {
+            r = collect(tree, segs, true, nameFilter);
+            if (anywhereUsed != null) anywhereUsed[0] = true;
         }
         Collections.sort(r, new Comparator<Target>() {
             @Override
@@ -308,6 +318,21 @@ public final class UniverseContextApp {
                 return a.path.compareToIgnoreCase(b.path);
             }
         });
+        return r;
+    }
+
+    private static List<Target> collect(UniverseTree tree, List<String> segs, boolean anywhere, String nameFilter) {
+        List<Target> r = new ArrayList<>();
+        String n = nameFilter == null || nameFilter.isEmpty() ? null : nameFilter.toLowerCase(new Locale("tr", "TR"));
+        for (UniverseTree.Node node : tree.all()) {
+            if (!node.universe || node.unv) continue;
+            String path = tree.pathOf(node.id);
+            if (path == null) continue;
+            if (!UniverseRef.inFolder(path, segs, anywhere)) continue;
+            if (n != null && !node.name.toLowerCase(new Locale("tr", "TR")).contains(n)) continue;
+            String cmsPath = tree.cmsPathOf(node.id);
+            r.add(new Target(node.id, path, node.cuid, cmsPath != null ? cmsPath : path));
+        }
         return r;
     }
 

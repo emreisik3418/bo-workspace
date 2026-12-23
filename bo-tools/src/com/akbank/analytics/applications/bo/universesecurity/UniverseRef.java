@@ -60,6 +60,49 @@ public final class UniverseRef {
         return sb.toString();   // sadece ROOT kalırsa hiçbir universe ile eşleşmez
     }
 
+    /**
+     * Klasör filtresi parçaları: "/Universes/AKBANK\\UNX_ODS" -> [AKBANK, UNX_ODS] (baştaki "Universes" atılır).
+     * Boş / sadece kök ise null (filtre yok).
+     */
+    public static java.util.List<String> folderSegments(String text) {
+        if (text == null) return null;
+        java.util.List<String> r = new java.util.ArrayList<>();
+        for (String p : text.replace('\\', '/').split("/")) {
+            String s = p.trim();
+            if (s.isEmpty()) continue;
+            if (r.isEmpty() && s.equalsIgnoreCase("Universes")) continue;
+            r.add(s);
+        }
+        return r.isEmpty() ? null : r;
+    }
+
+    /**
+     * Universe yolu ("/Universes/A/B/x.unx") filtre klasörünün içinde mi (alt klasörler dahil)?
+     * anywhere=false: filtre kökten başlar (A/B); true: klasör ağacının herhangi bir yerinde ardışık parçalar
+     * olarak geçebilir ("B" -> /Universes/A/B/... da eşleşir). Büyük/küçük harf duyarsız.
+     */
+    public static boolean inFolder(String universePath, java.util.List<String> segs, boolean anywhere) {
+        if (segs == null) return true;
+        if (universePath == null) return false;
+        String[] all = universePath.split("/");
+        java.util.List<String> folders = new java.util.ArrayList<>();
+        for (int i = 0; i < all.length - 1; i++) {   // son parça universe dosyası
+            String s = all[i].trim();
+            if (s.isEmpty()) continue;
+            if (folders.isEmpty() && s.equalsIgnoreCase("Universes")) continue;
+            folders.add(s.toUpperCase(Locale.ROOT));
+        }
+        int last = anywhere ? folders.size() - segs.size() : 0;
+        for (int start = 0; start <= last; start++) {
+            boolean ok = start + segs.size() <= folders.size();
+            for (int k = 0; ok && k < segs.size(); k++) {
+                ok = folders.get(start + k).equals(segs.get(k).trim().toUpperCase(Locale.ROOT));
+            }
+            if (ok) return true;
+        }
+        return false;
+    }
+
     /** "unx", "unv" veya null (uzantı yok). */
     public static String extensionOf(String path) {
         String l = path == null ? "" : path.trim().toLowerCase(Locale.ROOT);

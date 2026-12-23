@@ -39,7 +39,10 @@ Universe'lerin data foundation **context**'lerini Excel'de açılan CSV'ye döke
 ```
 <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin] [--joins]
 ```
-- `--folder`: sadece bu klasör ve altı. `--universe`: sadece adında bu metin geçenler.
+- `--folder`: sadece bu klasör ve altı. Önce kökten aranır (`AKBANK` = `/Universes/AKBANK`); bulunamazsa klasör adı /
+  yol parçası ağacın herhangi bir yerinde aranır (`UNX_ODS` → `/Universes/AKBANK/UNX_ODS`) ve eşleşen klasörler
+  log'a yazılır. Klasör adının tamamı yazılmalı (`ODS`, `UNX_ODS`'u bulmaz). UNV `contexts` modunda da aynı kural.
+- `--universe`: sadece adında bu metin geçenler.
 - Her universe retrieve edilir (`work\retrieve\ctx_*`, iş bitince silinir): yüzlerce universe uzun sürer → **mesai sonrası**.
   İlk denemeyi `--universe` ile tek universe'te yapın.
 - Çıktı: `work\reports\universe_context_unx_<zaman>.csv`, log: `work\logs\universe_context_*.log`.
