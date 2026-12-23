@@ -14,7 +14,7 @@ Universe obje/tablo eşlemesiyle ilgili işler `universe-object-mapping` projesi
 | `common` | BoLogon: ortam seçimi (`--env`) ve yeniden denemeli logon (4 deneme, 2 dk) |
 | `keyword` | **ReportKeywordApp**: rapor Keywords alanına etiket ekler → `keyword.md` |
 | `universesecurity` | **UniverseSecurityApp**: listedeki universe'lere (UNX + UNV) grup + access level ekler (CMC User Security); **UniverseSecurityExportApp**: universe + klasör User Security dökümü (CSV) → `universe-security.md` |
-| `universecontext` | **UniverseContextApp**: UNX context + join dökümü (CSV); UNV karşılığı `universe-object-mapping` → `contexts` → `universe-context.md` |
+| `universecontext` | **UniverseContextApp**: UNX context dökümü (CSV; `--joins` ile join'ler); UNV karşılığı `universe-object-mapping` → `contexts` → `universe-context.md` |
 
 `app`, `config`, `credential`, `model`, `sdk` dosyaları universe-object-mapping'deki ile **aynı**; oradan kopyalandı.
 Bir hata düzeltmesi yapılırsa iki projede de güncellenmeli.

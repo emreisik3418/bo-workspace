@@ -1,6 +1,7 @@
 # Universe context dökümü (UniverseContextApp + UNV "contexts")
 
-Universe'lerin data foundation **context**'lerini ve her context'teki **join**'leri Excel'de açılan CSV'ye döker.
+Universe'lerin data foundation **context**'lerini Excel'de açılan CSV'ye döker; `--joins` ile her context'teki
+**join**'leri de.
 **Sadece okur**: universe açılır, hiçbir şey kaydedilmez / yayınlanmaz, DB'ye yazılmaz.
 
 | Tür | Uygulama | Nerede |
@@ -11,11 +12,18 @@ Universe'lerin data foundation **context**'lerini ve her context'teki **join**'l
 İki çıktı **aynı kolonları** kullanır; UNV ile dönüştürülmüş UNX'i Excel'de yan yana koyup karşılaştırabilirsiniz.
 
 ## Çıktı kolonları
+**Varsayılan** (her context tek satır):
+
+`TUR;UNIVERSE_YOL;UNIVERSE_CUID;CONTEXT;CONTEXT_ACIKLAMA;NOT`
+
+- `UNIVERSE_YOL`: `/Universes/AKBANK/.../Ad.unx` (UNV için `.unv`).
+- Context'i olmayan ve okunamayan universe'ler `NOT` kolonunda açıklamayla tek satır olarak yazılır
+  (`context yok (N join)`, `OKUNAMADI: <adım> adımında hata: ...`); listeden sessizce düşmezler.
+
+**`--joins` ile** (her context'teki her join bir satır):
+
 `TUR;UNIVERSE_YOL;UNIVERSE_CUID;CONTEXT;CONTEXT_ACIKLAMA;JOIN_DURUMU;JOIN_IFADESI;KARDINALITE;TABLOLAR;NOT`
 
-- Her satır: bir context'teki bir join. Context'i olmayan universe, join'i olmayan context ve okunamayan universe
-  `NOT` kolonunda açıklamayla tek satır olarak yazılır (`context yok (N join)`, `join yok`, `OKUNAMADI: ...`).
-- `UNIVERSE_YOL`: `/Universes/AKBANK/.../Ad.unx` (UNV için `.unv`).
 - `JOIN_DURUMU`:
   - UNX: `INCLUDED` / `EXCLUDED` (context'te açıkça listelenenler) ve `NEUTRAL` (data foundation'da olup context'te
     hiç listelenmeyenler). Her context için data foundation'daki **tüm** join'ler yazılır.
@@ -29,7 +37,7 @@ Universe'lerin data foundation **context**'lerini ve her context'teki **join**'l
 **Main class:** `com.akbank.analytics.applications.bo.universecontext.UniverseContextApp`
 (Run Configuration'ı Ctrl+D ile kopyalayın, main class ve argümanları değiştirin). Toplu: `run_universe_context.bat`.
 ```
-<credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin]
+<credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin] [--joins]
 ```
 - `--folder`: sadece bu klasör ve altı. `--universe`: sadece adında bu metin geçenler.
 - Her universe retrieve edilir (`work\retrieve\ctx_*`, iş bitince silinir): yüzlerce universe uzun sürer → **mesai sonrası**.
@@ -37,12 +45,15 @@ Universe'lerin data foundation **context**'lerini ve her context'teki **join**'l
 - Çıktı: `work\reports\universe_context_unx_<zaman>.csv`, log: `work\logs\universe_context_*.log`.
 - SDK: `DataFoundation.getContexts()`, `Context.getIncludedJoins()` / `getExcludedJoins()`, `DataFoundation.getJoins()`,
   `SQLJoin.getExpression()` / `getCardinality()` (SAP SL SDK kılavuzunda belgeli). Context adı / açıklaması yansıma
-  (reflection) ile okunur: SDK sürümünde yoksa boş kalır, derleme hatası vermez. **Gerçek SDK'da henüz doğrulanmadı.**
+  (reflection) ile okunur: SDK sürümünde yoksa boş kalır, derleme hatası vermez. **Gerçek SDK'da çalıştı (2026-12-23,
+  context başına tek satır).** `--joins` gerçek SDK'da henüz denenmedi.
+- Yol kurulurken "Universes" adlı klasörde durulur: bazı ortamlarda kök, 95'in altında ayrı bir "Universes" klasör
+  nesnesi; eklenirse `/Universes/Universes/...` olur ve retrieve SLS 10003 "not found in the repository" verir.
 
 ## UNV: UnvObjectMapping contexts
 `universe-object-mapping` reposunda, `unv-csharp`'a eklenen mod (Visual Studio: Release | x86 → Rebuild):
 ```
-UnvObjectMapping.exe contexts <credentials.json> [--env HOST:6400] [--folder AKBANK\ALT] [--universe metin]
+UnvObjectMapping.exe contexts <credentials.json> [--env HOST:6400] [--folder AKBANK\ALT] [--universe metin] [--joins]
 ```
 - credentials.json'da birden fazla ortam varsa `--env` zorunlu. `--folder` "Universes" kökü hariç yazılır (`/` veya `\`).
 - Designer donarsa 10 dk sonra sonlandırılır; her hatadan sonra ve her 50 universe'te yeniden başlatılır (`run` ile aynı).

@@ -15,7 +15,12 @@ import java.util.regex.Pattern;
  */
 public final class ContextRows {
 
+    /** Varsayılan çıktı: her context tek satır. */
     public static final String HEADER =
+            "TUR;UNIVERSE_YOL;UNIVERSE_CUID;CONTEXT;CONTEXT_ACIKLAMA;NOT";
+
+    /** --joins çıktısı: her context'teki her join bir satır. */
+    public static final String HEADER_JOINS =
             "TUR;UNIVERSE_YOL;UNIVERSE_CUID;CONTEXT;CONTEXT_ACIKLAMA;JOIN_DURUMU;JOIN_IFADESI;KARDINALITE;TABLOLAR;NOT";
 
     public static final String INCLUDED = "INCLUDED";
@@ -48,7 +53,14 @@ public final class ContextRows {
         return new ArrayList<>(r);
     }
 
-    /** Tek satır: ifade ve açıklamadaki satır sonları boşluğa çevrilir. */
+    /** Varsayılan çıktıda tek satır (HEADER kolonları). */
+    public static String contextLine(String type, String universePath, String universeCuid, String context,
+                                     String contextDesc, String note) {
+        return cell(type) + ";" + cell(universePath) + ";" + cell(universeCuid) + ";" + cell(context) + ";"
+                + cell(clean(contextDesc)) + ";" + cell(clean(note));
+    }
+
+    /** --joins çıktısında tek satır (HEADER_JOINS kolonları): ifade ve açıklamadaki satır sonları boşluğa çevrilir. */
     public static String line(String type, String universePath, String universeCuid, String context, String contextDesc,
                               String state, String expression, String cardinality, String note) {
         String expr = clean(expression);

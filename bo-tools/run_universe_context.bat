@@ -1,7 +1,7 @@
 @echo off
-rem UNX universe'lerin context + join dokumu (SADECE OKUR, universe kaydedilmez).
+rem UNX universe'lerin context dokumu (SADECE OKUR, universe kaydedilmez).
 rem Kullanim:
-rem   run_universe_context.bat [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin]
+rem   run_universe_context.bat [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin] [--joins]
 rem Cikti: work\reports\universe_context_unx_<zaman>.csv
 rem Cikis kodu: 0 basarili, 1 bazi universe'ler okunamadi, 2 hata.
 setlocal

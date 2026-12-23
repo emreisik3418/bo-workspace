@@ -44,21 +44,22 @@ import java.util.stream.Stream;
  * SADECE OKUR: universe retrieve edilip yerelde açılır, hiçbir şey kaydedilmez / yayınlanmaz; yerel kopya silinir.
  *
  * Kullanım:
- *   UniverseContextApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin]
+ *   UniverseContextApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin] [--joins]
  *
  *   --folder   : sadece bu klasör ve altındaki universe'ler
  *   --universe : sadece adında bu metin geçen universe'ler (büyük/küçük harf duyarsız)
+ *   --joins    : her context'teki join'leri de yaz (yoksa her context tek satır: ContextRows.HEADER)
  *
- * Her context için: INCLUDED ve EXCLUDED join'ler (Context.getIncludedJoins / getExcludedJoins) ve
+ * --joins ile her context için: INCLUDED ve EXCLUDED join'ler (Context.getIncludedJoins / getExcludedJoins) ve
  * context'te hiç listelenmeyen join'ler NEUTRAL (DataFoundation.getJoins() - included - excluded).
- * Çıktı kolonları UNV dökümüyle (unv-csharp "contexts") aynıdır: bkz. ContextRows.HEADER.
+ * Çıktı kolonları UNV dökümüyle (unv-csharp "contexts") aynıdır: bkz. ContextRows.HEADER / HEADER_JOINS.
  *
  * Çıkış kodu: 0 = başarılı, 1 = bazı universe'ler okunamadı, 2 = hata.
  */
 public final class UniverseContextApp {
 
     private static final String USAGE =
-            "Kullanım: UniverseContextApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin]";
+            "Kullanım: UniverseContextApp <credentials.json> [--env HOST:6400] [--folder /Universes/AKBANK] [--universe metin] [--joins]";
 
     public static void main(String[] args) {
         int exitCode;
@@ -95,10 +96,12 @@ public final class UniverseContextApp {
     private static int run(String[] args, Path base, RunLog log) throws Exception {
         List<String> positional = new ArrayList<>();
         String envArg = null, folderArg = null, nameFilter = null;
+        boolean joins = false;
         for (int i = 0; i < args.length; i++) {
             if ("--env".equalsIgnoreCase(args[i]) && i + 1 < args.length) envArg = args[++i];
             else if ("--folder".equalsIgnoreCase(args[i]) && i + 1 < args.length) folderArg = args[++i];
             else if ("--universe".equalsIgnoreCase(args[i]) && i + 1 < args.length) nameFilter = args[++i].trim();
+            else if ("--joins".equalsIgnoreCase(args[i])) joins = true;
             else positional.add(args[i]);
         }
         if (positional.size() != 1) {
@@ -112,7 +115,8 @@ public final class UniverseContextApp {
 
         log.info("Başladı (sadece okuma, universe'ler kaydedilmez / yayınlanmaz).");
         log.info("Kapsam: " + (folderPrefix == null ? "tüm Universes ağacı" : folderPrefix + " ve altı")
-                + (nameFilter == null ? "" : ", adında '" + nameFilter + "' geçenler"));
+                + (nameFilter == null ? "" : ", adında '" + nameFilter + "' geçenler")
+                + (joins ? ", join'ler dahil" : ", context başına tek satır"));
         log.info("Log: " + log.getPath());
 
         AppConfig config = AppConfig.load(Paths.get(positional.get(0)));
@@ -154,14 +158,13 @@ public final class UniverseContextApp {
                     String label = "[" + (i + 1) + "/" + targets.size() + "] " + t.path;
                     try {
                         int before = lines.size();
-                        int c = readUniverse(cmsService, local, workDir, t, lines);
+                        int c = readUniverse(cmsService, local, workDir, t, lines, joins);
                         contexts += c;
                         ok++;
                         log.info(label + " OK (" + c + " context, " + (lines.size() - before) + " satır)");
                     } catch (Exception ex) {
                         failed++;
-                        lines.add(ContextRows.line("UNX", t.path, t.cuid, null, null, null, null, null,
-                                "OKUNAMADI: " + RunLog.describe(ex)));
+                        lines.add(noteLine(t, null, null, "OKUNAMADI: " + RunLog.describe(ex), joins));
                         log.error(label + " okunamadı", ex);
                     }
                 }
@@ -169,7 +172,7 @@ public final class UniverseContextApp {
                 try { sl.close(); } catch (Exception e) { log.warn("SlContext kapatılamadı: " + e); }
             }
 
-            write(csv, lines);
+            write(csv, joins ? ContextRows.HEADER_JOINS : ContextRows.HEADER, lines);
             log.info("Bitti. Universe: " + ok + " okundu, " + failed + " okunamadı; context: " + contexts
                     + "; satır: " + lines.size());
             log.info("Rapor: " + csv);
@@ -180,7 +183,7 @@ public final class UniverseContextApp {
 
     /** Universe'ü indirir, data foundation'daki context'leri satırlara çevirir, kapatır ve yerel kopyayı siler. */
     private static int readUniverse(CmsResourceService cmsService, LocalResourceService local, Path workDir,
-                                    Target t, List<String> out) throws Exception {
+                                    Target t, List<String> out, boolean joins) throws Exception {
         Path dir = Files.createTempDirectory(workDir, "ctx_");
         BusinessLayer bl = null;
         DataFoundation df = null;
@@ -190,26 +193,28 @@ public final class UniverseContextApp {
             step = "business layer açma (" + blxPath + ")";
             bl = (BusinessLayer) local.load(blxPath);
             if (!(bl instanceof RelationalBusinessLayer)) {
-                out.add(ContextRows.line("UNX", t.path, t.cuid, null, null, null, null, null,
-                        "ilişkisel değil (data foundation yok): " + bl.getClass().getSimpleName()));
+                out.add(noteLine(t, null, null, "ilişkisel değil (data foundation yok): " + bl.getClass().getSimpleName(), joins));
                 return 0;
             }
             String dfPath = ((RelationalBusinessLayer) bl).getDataFoundationPath();
             step = "data foundation açma (" + dfPath + ")";
             df = (DataFoundation) local.load(dfPath);
-            step = "context / join okuma";
+            step = joins ? "context / join okuma" : "context okuma";
 
-            List<Object> allJoins = new ArrayList<Object>(df.getJoins());
             List<?> ctxs = df.getContexts();
             if (ctxs == null || ctxs.isEmpty()) {
-                out.add(ContextRows.line("UNX", t.path, t.cuid, null, null, null, null, null,
-                        "context yok (" + allJoins.size() + " join)"));
+                out.add(noteLine(t, null, null, "context yok (" + df.getJoins().size() + " join)", joins));
                 return 0;
             }
+            List<Object> allJoins = joins ? new ArrayList<Object>(df.getJoins()) : null;
             for (Object o : ctxs) {
                 Context ctx = (Context) o;
                 String name = stringProperty(ctx, "getName");
                 String desc = stringProperty(ctx, "getDescription");
+                if (!joins) {
+                    out.add(ContextRows.contextLine("UNX", t.path, t.cuid, name, desc, null));
+                    continue;
+                }
                 Map<Object, Boolean> listed = new IdentityHashMap<>();
                 int before = out.size();
 
@@ -240,6 +245,12 @@ public final class UniverseContextApp {
             }
             deleteQuietly(dir);
         }
+    }
+
+    /** Join'siz açıklama satırı (context yok, okunamadı ...), seçili çıktı biçiminde. */
+    private static String noteLine(Target t, String ctx, String desc, String note, boolean joins) {
+        return joins ? ContextRows.line("UNX", t.path, t.cuid, ctx, desc, null, null, null, note)
+                     : ContextRows.contextLine("UNX", t.path, t.cuid, ctx, desc, note);
     }
 
     private static String joinLine(Target t, String ctx, String desc, String state, Object join) {
@@ -301,11 +312,11 @@ public final class UniverseContextApp {
     }
 
     /** Excel'de doğrudan açılsın diye UTF-8 BOM + ';' ayraç. */
-    private static void write(Path file, List<String> lines) throws IOException {
+    private static void write(Path file, String header, List<String> lines) throws IOException {
         Files.createDirectories(file.getParent());
         try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {
             w.write('\uFEFF');
-            w.write(ContextRows.HEADER + "\r\n");
+            w.write(header + "\r\n");
             for (String l : lines) w.write(l + "\r\n");
         }
     }
