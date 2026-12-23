@@ -54,7 +54,7 @@ public final class ContextRows {
         String expr = clean(expression);
         return cell(type) + ";" + cell(universePath) + ";" + cell(universeCuid) + ";" + cell(context) + ";"
                 + cell(clean(contextDesc)) + ";" + cell(state) + ";" + cell(expr) + ";" + cell(cardinality) + ";"
-                + cell(expr == null ? null : String.join(", ", tablesOf(expr))) + ";" + cell(note);
+                + cell(expr == null ? null : String.join(", ", tablesOf(expr))) + ";" + cell(clean(note));
     }
 
     /** SL SDK Cardinality adı (C1_N, CN_1, C1_1, CN_N ...) -> "1-N" biçimi; tanınmazsa olduğu gibi. */

@@ -81,11 +81,14 @@ public final class UniverseContextApp {
     static final class Target {
         final int id;
         final String path, cuid;
+        /** retrieveUniverse'e verilen yol: CMS adları kırpılmadan (bkz. UniverseTree.cmsPathOf). */
+        final String cmsPath;
 
-        Target(int id, String path, String cuid) {
+        Target(int id, String path, String cuid, String cmsPath) {
             this.id = id;
             this.path = path;
             this.cuid = cuid;
+            this.cmsPath = cmsPath;
         }
     }
 
@@ -181,15 +184,20 @@ public final class UniverseContextApp {
         Path dir = Files.createTempDirectory(workDir, "ctx_");
         BusinessLayer bl = null;
         DataFoundation df = null;
+        String step = "indirme (retrieveUniverse \"" + t.cmsPath + "\")";
         try {
-            String blxPath = cmsService.retrieveUniverse(t.path, dir.toString(), true);
+            String blxPath = cmsService.retrieveUniverse(t.cmsPath, dir.toString(), true);
+            step = "business layer açma (" + blxPath + ")";
             bl = (BusinessLayer) local.load(blxPath);
             if (!(bl instanceof RelationalBusinessLayer)) {
                 out.add(ContextRows.line("UNX", t.path, t.cuid, null, null, null, null, null,
                         "ilişkisel değil (data foundation yok): " + bl.getClass().getSimpleName()));
                 return 0;
             }
-            df = (DataFoundation) local.load(((RelationalBusinessLayer) bl).getDataFoundationPath());
+            String dfPath = ((RelationalBusinessLayer) bl).getDataFoundationPath();
+            step = "data foundation açma (" + dfPath + ")";
+            df = (DataFoundation) local.load(dfPath);
+            step = "context / join okuma";
 
             List<Object> allJoins = new ArrayList<Object>(df.getJoins());
             List<?> ctxs = df.getContexts();
@@ -221,6 +229,8 @@ public final class UniverseContextApp {
                 }
             }
             return ctxs.size();
+        } catch (Exception e) {
+            throw new Exception(step + " adımında hata: " + e, e);
         } finally {
             if (df != null) {
                 try { local.close(df); } catch (Exception e) { System.err.println("Data foundation kapatılamadı: " + t.path + " - " + e); }
@@ -278,7 +288,8 @@ public final class UniverseContextApp {
             String p = path.toUpperCase(Locale.ROOT);
             if (f != null && !p.equals(f) && !p.startsWith(f + "/")) continue;
             if (n != null && !node.name.toLowerCase(new Locale("tr", "TR")).contains(n)) continue;
-            r.add(new Target(node.id, path, node.cuid));
+            String cmsPath = tree.cmsPathOf(node.id);
+            r.add(new Target(node.id, path, node.cuid, cmsPath != null ? cmsPath : path));
         }
         Collections.sort(r, new Comparator<Target>() {
             @Override

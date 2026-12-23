@@ -80,6 +80,30 @@ public final class UniverseTree {
         return sb.toString();
     }
 
+    /**
+     * CMS'teki adlar KIRPILMADAN kurulan yol (retrieveUniverse için): klasör / universe adında baş-son boşluk
+     * varsa pathOf'tan farklıdır. UNX adına .unx eklenir (yoksa). Köke ulaşamazsa null.
+     */
+    public String cmsPathOf(int id) {
+        Node n = nodes.get(id);
+        if (n == null) return null;
+        List<String> parts = new ArrayList<>();
+        String name = n.name == null ? "" : n.name;
+        if (n.universe && UniverseRef.extensionOf(name) == null) name = name + (n.unv ? ".unv" : ".unx");
+        parts.add(name);
+        int parent = n.parentId;
+        int depth = 0;
+        while (parent != ROOT_ID) {
+            Node p = nodes.get(parent);
+            if (p == null || p.universe || ++depth > MAX_DEPTH) return null;
+            parts.add(p.name == null ? "" : p.name);
+            parent = p.parentId;
+        }
+        StringBuilder sb = new StringBuilder(UniverseRef.ROOT);
+        for (int i = parts.size() - 1; i >= 0; i--) sb.append('/').append(parts.get(i));
+        return sb.toString();
+    }
+
     private void index() {
         if (byPath != null) return;
         byPath = new HashMap<>();
