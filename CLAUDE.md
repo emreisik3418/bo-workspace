@@ -19,6 +19,10 @@ Yeni bir oturuma başlarken önce bunu oku. Kullanıcıyla Türkçe konuş.
     Aynı pakette `UniverseSecurityExportApp`: universe (UNX + UNV) ve universe klasörlerinin açık principal + access level
     dökümü (CSV, sadece okur; `--folder`, `--no-folders`, `--explicit-only`). Miras (YETKI=MIRAS) = yolundaki üst
     klasörlerin açık yetkileri, hesaplanarak her nesnenin altına yazılır (miras kapatma / advanced rights kapsamı ayırt edilmez).
+  - `universecontext` `UniverseContextApp`: UNX context + join dökümü (CSV, sadece okur; `--folder`, `--universe`).
+    SDK: `getContexts()`, `Context.getIncludedJoins/getExcludedJoins`, `getJoins()` (NEUTRAL = listede olmayanlar),
+    `SQLJoin.getExpression/getCardinality` (henüz doğrulanmadı). UNV karşılığı universe-object-mapping `contexts` modu;
+    iki çıktı aynı kolonlar (`ContextRows.HEADER` = C# `ContextCsv.Header`), biri değişirse diğeri de.
 
 ## Çalışma şekli (kullanıcı ortamı)
 - Kullanıcı bir banka iş bilgisayarında çalışıyor. GitHub'dan **indiremiyor**; dosyaları repodan elle kopyala-yapıştır yapıyor.
