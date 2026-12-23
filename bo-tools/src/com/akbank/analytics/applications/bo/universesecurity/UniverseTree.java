@@ -61,47 +61,51 @@ public final class UniverseTree {
     /** Tüm klasörler ve universe'ler (sırasız). */
     public List<Node> all() { return new ArrayList<>(nodes.values()); }
 
-    /** "/Universes/AKBANK/Satis.unx" (UNV ise .unv); köke ulaşamazsa null. */
+    /** "/Universes/AKBANK/Satis.unx" (UNV ise .unv; adlar kırpılmış); köke ulaşamazsa null. */
     public String pathOf(int id) {
-        Node n = nodes.get(id);
-        if (n == null) return null;
-        List<String> parts = new ArrayList<>();
-        parts.add(n.universe ? UniverseRef.fileName(n.name, n.unv) : n.name);
-        int parent = n.parentId;
-        int depth = 0;
-        while (parent != ROOT_ID) {
-            Node p = nodes.get(parent);
-            if (p == null || p.universe || ++depth > MAX_DEPTH) return null;
-            parts.add(p.name);
-            parent = p.parentId;
-        }
-        StringBuilder sb = new StringBuilder(UniverseRef.ROOT);
-        for (int i = parts.size() - 1; i >= 0; i--) sb.append('/').append(parts.get(i).trim());
-        return sb.toString();
+        return buildPath(id, false);
     }
 
     /**
      * CMS'teki adlar KIRPILMADAN kurulan yol (retrieveUniverse için): klasör / universe adında baş-son boşluk
-     * varsa pathOf'tan farklıdır. UNX adına .unx eklenir (yoksa). Köke ulaşamazsa null.
+     * varsa pathOf'tan farklıdır. Köke ulaşamazsa null.
      */
     public String cmsPathOf(int id) {
-        Node n = nodes.get(id);
-        if (n == null) return null;
+        return buildPath(id, true);
+    }
+
+    /**
+     * Yolu üst klasörlere çıkarak kurar. Durma noktası: SI_ID 95 ya da "Universes" adlı klasör
+     * (bazı ortamlarda kök, 95'in altında ayrı bir "Universes" klasör nesnesi; yola eklenmez,
+     * yoksa "/Universes/Universes/..." olur ve retrieveUniverse "not found in the repository" verir).
+     */
+    private String buildPath(int id, boolean raw) {
+        Node cur = nodes.get(id);
+        if (cur == null) return null;
         List<String> parts = new ArrayList<>();
-        String name = n.name == null ? "" : n.name;
-        if (n.universe && UniverseRef.extensionOf(name) == null) name = name + (n.unv ? ".unv" : ".unx");
-        parts.add(name);
-        int parent = n.parentId;
         int depth = 0;
-        while (parent != ROOT_ID) {
+        while (true) {
+            if (!cur.universe && isUniversesRoot(cur.name)) break;
+            String name = cur.name == null ? "" : (raw ? cur.name : cur.name.trim());
+            if (cur.universe) name = raw ? rawFileName(name, cur.unv) : UniverseRef.fileName(name, cur.unv);
+            parts.add(name);
+            int parent = cur.parentId;
+            if (parent == ROOT_ID) break;
             Node p = nodes.get(parent);
             if (p == null || p.universe || ++depth > MAX_DEPTH) return null;
-            parts.add(p.name == null ? "" : p.name);
-            parent = p.parentId;
+            cur = p;
         }
         StringBuilder sb = new StringBuilder(UniverseRef.ROOT);
         for (int i = parts.size() - 1; i >= 0; i--) sb.append('/').append(parts.get(i));
         return sb.toString();
+    }
+
+    private static boolean isUniversesRoot(String name) {
+        return name != null && name.trim().equalsIgnoreCase("Universes");
+    }
+
+    private static String rawFileName(String name, boolean unv) {
+        return UniverseRef.extensionOf(name) == null ? name + (unv ? ".unv" : ".unx") : name;
     }
 
     private void index() {
